@@ -1,0 +1,30 @@
+; Engine configuration file.
+; Pantheon Rebellion — Godot 4.8 3D DMC3 Heavy-Metal Action Prototype
+
+config_version=5
+
+[application]
+
+config/name="Pantheon Rebellion"
+config/description="Cyber Pantheon DMC3 Heavy-Metal 3D Action RPG Prototype featuring Blender 5.3 DeepSeek Assassin"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[autoload]
+
+I18n="*res://scripts/I18n.gd"
+SaveManager="*res://scripts/SaveManager.gd"
+AudioSynth="*res://scripts/AudioSynth.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.04, 0.025, 0.055, 1)
