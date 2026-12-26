@@ -251,25 +251,25 @@ func _build_3d_world() -> void:
 	if not _using_freedom_plaza:
 		_build_fallback_plaza(accent, is_plaza)
 
-	# Subtle floating sunlit pollen / petal motes in Mondstadt breeze
+	# Soft circular golden sunlit pollen motes (NO BoxMesh blocks!)
 	var motes: CPUParticles3D = CPUParticles3D.new()
-	motes.position = Vector3(0, 2.2, 0)
-	motes.amount = 34
-	motes.lifetime = 5.0
+	motes.position = Vector3(0, 2.2, 4.0)
+	motes.amount = 42
+	motes.lifetime = 5.4
 	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	motes.emission_box_extents = Vector3(14.0, 2.5, 14.0)
+	motes.emission_box_extents = Vector3(13.0, 2.4, 13.0)
 	motes.direction = Vector3(0.4, 0.25, 0.2)
 	motes.spread = 35.0
-	motes.gravity = Vector3(0, -0.05, 0)
-	motes.initial_velocity_min = 0.35
-	motes.initial_velocity_max = 0.95
-	var m_mesh: BoxMesh = BoxMesh.new()
-	m_mesh.size = Vector3(0.06, 0.06, 0.06)
-	var m_mat: StandardMaterial3D = StandardMaterial3D.new()
-	m_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m_mat.albedo_color = Color(1.0, 0.98, 0.84, 0.85) if is_plaza else accent.lerp(Color.WHITE, 0.45)
-	m_mesh.material = m_mat
-	motes.mesh = m_mesh
+	motes.gravity = Vector3(0, -0.04, 0)
+	motes.initial_velocity_min = 0.25
+	motes.initial_velocity_max = 0.72
+	motes.scale_amount_min = 0.55
+	motes.scale_amount_max = 1.25
+	motes.mesh = ParticleFX.make_billboard_quad(
+		Color(1.0, 0.94, 0.70, 0.85) if is_plaza else accent.lerp(Color.WHITE, 0.45),
+		0.18,
+		true
+	)
 	_world.add_child(motes)
 
 	# === TRUE CharacterBody3D PLAYER (ground collision + smooth camera-relative move_and_slide) ===
@@ -347,23 +347,19 @@ func _build_3d_world() -> void:
 	_dash_ring.visible = false
 	_player_visual.add_child(_dash_ring)
 
-	# One-Shot Spark Burst Particle Emitter for Impact Hits!
+	# One-Shot Glowing Star Spark Burst for Impact Hits (NO BoxMesh!)
 	_spark_burst = CPUParticles3D.new()
 	_spark_burst.one_shot = true
 	_spark_burst.explosiveness = 0.95
-	_spark_burst.amount = 18
-	_spark_burst.lifetime = 0.36
+	_spark_burst.amount = 22
+	_spark_burst.lifetime = 0.40
 	_spark_burst.spread = 180.0
-	_spark_burst.initial_velocity_min = 3.8
-	_spark_burst.initial_velocity_max = 8.4
-	_spark_burst.gravity = Vector3(0, -10.0, 0)
-	var sp_m: BoxMesh = BoxMesh.new()
-	sp_m.size = Vector3(0.05, 0.05, 0.18)
-	var sp_mat: StandardMaterial3D = StandardMaterial3D.new()
-	sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sp_mat.albedo_color = Color(1.0, 0.92, 0.50)
-	sp_m.material = sp_mat
-	_spark_burst.mesh = sp_m
+	_spark_burst.initial_velocity_min = 3.6
+	_spark_burst.initial_velocity_max = 8.2
+	_spark_burst.gravity = Vector3(0, -9.0, 0)
+	_spark_burst.scale_amount_min = 0.7
+	_spark_burst.scale_amount_max = 1.6
+	_spark_burst.mesh = ParticleFX.make_billboard_quad(Color(1.0, 0.92, 0.56, 0.98), 0.28, true)
 	_world.add_child(_spark_burst)
 
 	# === GENSHIN SPRING-ARM THIRD-PERSON CAMERA ===

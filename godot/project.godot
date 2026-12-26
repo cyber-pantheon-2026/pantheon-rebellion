@@ -9,6 +9,8 @@ config/name="Pantheon Rebellion"
 config/description="Cyber Pantheon DMC3 Heavy-Metal 3D Action RPG featuring Blender 5.3 DeepSeek Assassin"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.043, 0.055, 0.094, 1)
 
 [autoload]
 
