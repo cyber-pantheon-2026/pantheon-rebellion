@@ -1,4 +1,4 @@
-import { getCachedAssetUrl, getCachedUrlSync } from '../engine/assetCache';
+import { CORE_SFX_URLS, getCachedAssetUrl, getCachedUrlSync } from '../engine/assetCache';
 
 export type BgmState = 'none' | 'lobby' | 'explore' | 'battle' | 'boss';
 
@@ -8,10 +8,13 @@ type SfxKind =
   | 'slash3'
   | 'heavy'
   | 'ultimate'
+  | 'magic_cast'
+  | 'thunder'
   | 'jump'
   | 'dash'
   | 'hit'
   | 'damage'
+  | 'enemy_explode'
   | 'tag'
   | 'gate'
   | 'boss'
@@ -22,6 +25,30 @@ type SfxKind =
   | 'crystal'
   | 'shatter'
   | 'trigger';
+
+type RealSfxKey = keyof typeof CORE_SFX_URLS;
+
+const SFX_TO_REAL_FILE: Partial<Record<SfxKind, { key: RealSfxKey; gain: number; pitchJitter?: number }>> = {
+  slash1: { key: 'slash1', gain: 0.72, pitchJitter: 0.06 },
+  slash2: { key: 'slash2', gain: 0.76, pitchJitter: 0.06 },
+  slash3: { key: 'slash3', gain: 0.84, pitchJitter: 0.05 },
+  heavy: { key: 'heavy', gain: 0.85, pitchJitter: 0.04 },
+  hit: { key: 'impact', gain: 0.75, pitchJitter: 0.08 },
+  damage: { key: 'damage', gain: 0.82, pitchJitter: 0.05 },
+  ultimate: { key: 'ultimate', gain: 0.92 },
+  magic_cast: { key: 'magic_cast', gain: 0.78, pitchJitter: 0.07 },
+  thunder: { key: 'thunder', gain: 0.88, pitchJitter: 0.05 },
+  dash: { key: 'dash', gain: 0.68, pitchJitter: 0.06 },
+  jump: { key: 'jump', gain: 0.62, pitchJitter: 0.05 },
+  shatter: { key: 'wood_break', gain: 0.82, pitchJitter: 0.07 },
+  crystal: { key: 'crystal_pickup', gain: 0.68, pitchJitter: 0.09 },
+  enemy_explode: { key: 'enemy_explode', gain: 0.86, pitchJitter: 0.06 },
+  click: { key: 'ui_hover', gain: 0.45 },
+  pause: { key: 'ui_hover', gain: 0.5 },
+  tag: { key: 'ui_confirm', gain: 0.74 },
+  gate: { key: 'ui_confirm', gain: 0.78 },
+  trigger: { key: 'ui_confirm', gain: 0.7 },
+};
 
 const BGM_URLS: Record<Exclude<BgmState, 'none'>, string> = {
   lobby: './assets/audio/bgm_lobby.mp3',
@@ -42,6 +69,9 @@ class RebellionAudioEngine {
   private desiredTrack: BgmState = 'lobby';
   private decks = new Map<Exclude<BgmState, 'none'>, HTMLAudioElement>();
   private deckVolumes = new Map<Exclude<BgmState, 'none'>, number>();
+  private sfxBuffers = new Map<RealSfxKey, AudioBuffer>();
+  private sfxLoading = new Set<RealSfxKey>();
+  private sfxPreloadPromise: Promise<void> | null = null;
   private fadeTimer: number | null = null;
   private lastFadeTick = 0;
   private unlocked = false;
@@ -106,6 +136,77 @@ class RebellionAudioEngine {
 
   public getCurrentBgmState(): BgmState {
     return this.activeTrack;
+  }
+
+  public getLoadedSfxCount(): number {
+    return this.sfxBuffers.size;
+  }
+
+  /**
+   * Decodes all 16 real action/fantasy .ogg SFX from Browser Cache API into zero-latency
+   * WebAudio AudioBuffers (gracefully skips if AudioContext is suspended until first gesture).
+   */
+  public preloadSfxBuffers(): Promise<void> {
+    if (this.sfxPreloadPromise) return this.sfxPreloadPromise;
+    const ctx = this.ensureCtx();
+    if (!ctx) return Promise.resolve();
+
+    const entries = Object.entries(CORE_SFX_URLS) as Array<[RealSfxKey, string]>;
+    this.sfxPreloadPromise = Promise.all(
+      entries.map(async ([key, url]) => {
+        if (this.sfxBuffers.has(key) || this.sfxLoading.has(key)) return;
+        this.sfxLoading.add(key);
+        try {
+          const { objectUrl } = await getCachedAssetUrl(url);
+          const resp = await fetch(objectUrl);
+          if (!resp.ok) return;
+          const arr = await resp.arrayBuffer();
+          const buf = await ctx.decodeAudioData(arr.slice(0));
+          this.sfxBuffers.set(key, buf);
+        } catch {
+          // Graceful fallback to procedural WebAudio synth
+        } finally {
+          this.sfxLoading.delete(key);
+        }
+      }),
+    ).then(() => {});
+    return this.sfxPreloadPromise;
+  }
+
+  private playRealBufferIfReady(kind: SfxKind, ctx: AudioContext): boolean {
+    const spec = SFX_TO_REAL_FILE[kind];
+    if (!spec) return false;
+    const buf = this.sfxBuffers.get(spec.key);
+    if (!buf) {
+      // Trigger lazy decode for next time
+      if (!this.sfxLoading.has(spec.key)) {
+        const url = CORE_SFX_URLS[spec.key];
+        this.sfxLoading.add(spec.key);
+        void getCachedAssetUrl(url)
+          .then(({ objectUrl }) => fetch(objectUrl))
+          .then((r) => r.arrayBuffer())
+          .then((arr) => ctx.decodeAudioData(arr.slice(0)))
+          .then((decoded) => this.sfxBuffers.set(spec.key, decoded))
+          .catch(() => {})
+          .finally(() => this.sfxLoading.delete(spec.key));
+      }
+      return false;
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      if (spec.pitchJitter) {
+        src.playbackRate.value = 1 + (Math.random() * 2 - 1) * spec.pitchJitter;
+      }
+      const g = ctx.createGain();
+      g.gain.value = Math.max(0, Math.min(1, spec.gain * this.sfxVolume));
+      src.connect(g);
+      g.connect(ctx.destination);
+      src.start();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public setVolumes(bgm: number, sfx: number): void {
@@ -204,6 +305,12 @@ class RebellionAudioEngine {
     if (this.sfxVolume <= 0.001 || this.muted) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
+
+    // Prefer studio-recorded real OGG SFX (zero-latency polyphonic AudioBuffer with organic pitch jitter!)
+    if (this.playRealBufferIfReady(kind, ctx)) {
+      return;
+    }
+
     const now = ctx.currentTime;
     const vol = this.sfxVolume;
 

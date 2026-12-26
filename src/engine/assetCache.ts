@@ -1,4 +1,4 @@
-export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v24';
+export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v25';
 const ASSET_CACHE_PREFIX = 'cp-rebellion-assets-';
 
 export interface CachedAssetResult {
@@ -256,6 +256,25 @@ export const CORE_VFX_URLS = {
   burst: './assets/vfx/vfx_burst.png',
 } as const;
 
+export const CORE_SFX_URLS = {
+  slash1: './assets/audio/sfx/slash1.ogg',
+  slash2: './assets/audio/sfx/slash2.ogg',
+  slash3: './assets/audio/sfx/slash3.ogg',
+  heavy: './assets/audio/sfx/heavy.ogg',
+  impact: './assets/audio/sfx/impact.ogg',
+  damage: './assets/audio/sfx/damage.ogg',
+  ultimate: './assets/audio/sfx/ultimate.ogg',
+  magic_cast: './assets/audio/sfx/magic_cast.ogg',
+  thunder: './assets/audio/sfx/thunder.ogg',
+  dash: './assets/audio/sfx/dash.ogg',
+  jump: './assets/audio/sfx/jump.ogg',
+  wood_break: './assets/audio/sfx/wood_break.ogg',
+  crystal_pickup: './assets/audio/sfx/crystal_pickup.ogg',
+  enemy_explode: './assets/audio/sfx/enemy_explode.ogg',
+  ui_hover: './assets/audio/sfx/ui_hover.ogg',
+  ui_confirm: './assets/audio/sfx/ui_confirm.ogg',
+} as const;
+
 export const CORE_STAGE_ASSET_URLS: readonly string[] = [
   './assets/models/freedom_plaza.glb',
   './assets/models/deepseek.glb',
@@ -268,6 +287,7 @@ export const CORE_STAGE_ASSET_URLS: readonly string[] = [
   CORE_SKYBOX_URLS.duskGold,
   CORE_SKYBOX_URLS.starryNebula,
   ...Object.values(CORE_VFX_URLS),
+  ...Object.values(CORE_SFX_URLS),
   './assets/audio/bgm_explore.ogg',
   './assets/audio/bgm_battle.ogg',
   './assets/audio/bgm_boss.mp3',

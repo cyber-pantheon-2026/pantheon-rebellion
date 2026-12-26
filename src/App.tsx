@@ -44,6 +44,7 @@ declare global {
       getMode: () => ScreenMode;
       getStore: () => SaveStoreState;
       getCacheStats: () => AssetCacheStats;
+      getLoadedSfxCount: () => number;
       stage: () => StageEngineDebugApi | null;
     };
   }
@@ -421,6 +422,7 @@ export const App: React.FC = () => {
       getMode: () => modeRef.current,
       getStore: () => storeRef.current,
       getCacheStats: () => getAssetCacheStats(),
+      getLoadedSfxCount: () => rebellionAudio.getLoadedSfxCount(),
       stage: () => stageEngineRef.current?.getDebugApi() ?? null,
     };
     return () => {

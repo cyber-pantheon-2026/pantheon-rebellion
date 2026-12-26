@@ -553,6 +553,7 @@ export class RebellionStageEngine {
       this.loadHeroesAsync(),
       this.loadWorldAssetsAndUpgradeExisting(),
       this.loadStageSkyboxAndVfx(),
+      rebellionAudio.preloadSfxBuffers(),
     ]);
     if (this.disposed) return;
 
@@ -1618,7 +1619,7 @@ export class RebellionStageEngine {
       });
     }
 
-    rebellionAudio.play(comboStep === 2 ? 'slash2' : 'slash1');
+    rebellionAudio.play('magic_cast');
     this.spawnHitSparks(spawnPos, 0xc084fc, 5);
   }
 
@@ -1699,7 +1700,7 @@ export class RebellionStageEngine {
     this.worldGroup.add(group);
     this.skyLightnings.push({ group, life: 0.55, maxLife: 0.55 });
 
-    rebellionAudio.play('slash3');
+    rebellionAudio.play('thunder');
     this.shakeTimer = 0.18;
     this.spawnHitSparks(strikePos, 0xfde047, 14);
     this.applyAreaStrike(
@@ -2148,6 +2149,8 @@ export class RebellionStageEngine {
 
         if (e.hp <= 0) {
           this.orbsEarned += e.isBoss ? 260 : 48;
+          rebellionAudio.play('enemy_explode');
+          this.spawnHitSparks(e.pos, 0xfb7185, 14);
           this.worldGroup.remove(e.root);
           this.enemies.splice(i, 1);
         }
@@ -2223,7 +2226,7 @@ export class RebellionStageEngine {
     this.gateGenerator.hp = 0;
     this.worldGroup.remove(this.gateGenerator.root);
     this.worldGroup.remove(this.gateGenerator.tetherBeam);
-    rebellionAudio.play('shatter');
+    rebellionAudio.play('enemy_explode');
     rebellionAudio.play('gate');
     this.spawnHitSparks(this.gateGenerator.pos, 0xfde047, 22);
     this.spawnDmcCrystals(this.gateGenerator.pos, 9, true);

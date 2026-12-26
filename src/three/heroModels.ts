@@ -218,6 +218,278 @@ function buildStylizedHeroMesh(heroId: HeroId): {
   return { group, weaponPivot, halo };
 }
 
+export interface VrmMixamoPackConfig {
+  enabled: boolean;
+  vrmUrl: string;
+  animsUrl: string;
+  targetHeight: number;
+  weapon?: {
+    glbUrl: string;
+    scale: number;
+    pivotPos: [number, number, number];
+    pivotRot: [number, number, number];
+    offsetY: number;
+  };
+}
+
+/**
+ * Unified Commercial VRoid VRM + Mixamo Anim Pack Registry.
+ * Flip `enabled: true` once 3D Artist delivers `deepseek_vroid.vrm` or `chatgpt_vroid.vrm`
+ * to activate instant 1-line hot-swap with full raw-node Mixamo mocap + SpringBone physics!
+ */
+export const VRM_HERO_PACKS: Partial<Record<HeroId, VrmMixamoPackConfig>> = {
+  deepseek: {
+    enabled: false, // Pending 3D Artist delivery of deepseek_vroid.vrm + deepseek_anims.glb
+    vrmUrl: './assets/models/deepseek_vroid.vrm',
+    animsUrl: './assets/models/deepseek_anims.glb',
+    targetHeight: 1.66,
+  },
+  gemini: {
+    enabled: true,
+    vrmUrl: './assets/models/gemini_vtuber.vrm',
+    animsUrl: './assets/models/gemini_anims.glb',
+    targetHeight: 1.56,
+    weapon: {
+      glbUrl: './assets/models/starlight_wand.glb',
+      scale: 0.92,
+      pivotPos: [0.32, 0.72, 0.14],
+      pivotRot: [0.14, 0.06, -0.2],
+      offsetY: -0.22,
+    },
+  },
+  chatgpt: {
+    enabled: false, // Pending 3D Artist delivery of chatgpt_vroid.vrm + chatgpt_anims.glb
+    vrmUrl: './assets/models/chatgpt_vroid.vrm',
+    animsUrl: './assets/models/chatgpt_anims.glb',
+    targetHeight: 1.68,
+  },
+};
+
+const ALL_MIXAMO_ANIM_NAMES: ReadonlySet<string> = new Set<HeroAnimName>([
+  'Idle',
+  'Run',
+  'Jump',
+  'Dash',
+  'Attack_Slash_1',
+  'Attack_Slash_2',
+  'Attack_Combo_1',
+  'Attack_Combo_2',
+  'Attack_Combo_3',
+  'Ultimate',
+  'Hit',
+  'Cast_1',
+  'Cast_2',
+  'Area_Lightning',
+]);
+
+async function loadVrmWithMixamoRig(
+  heroId: HeroId,
+  pack: VrmMixamoPackConfig,
+  root: THREE.Group,
+  modelRoot: THREE.Group,
+  accentNum: number,
+  maxAniso: number,
+): Promise<HeroModelHandle | null> {
+  try {
+    const [vrmRes, animRes, weaponTemplate] = await Promise.all([
+      getCachedAssetUrl(pack.vrmUrl),
+      getCachedAssetUrl(pack.animsUrl),
+      pack.weapon
+        ? getCachedAssetUrl(pack.weapon.glbUrl)
+            .then(({ objectUrl }) => gltfLoader.loadAsync(objectUrl))
+            .then((g) => g.scene)
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const [gltf, animGltf] = await Promise.all([
+      gltfLoader.loadAsync(vrmRes.objectUrl),
+      gltfLoader.loadAsync(animRes.objectUrl).catch(() => null),
+    ]);
+    const vrm = gltf.userData.vrm as VRM | undefined;
+    if (!vrm) return null;
+
+    VRMUtils.removeUnnecessaryVertices(vrm.scene);
+    VRMUtils.combineSkeletons(vrm.scene);
+    VRMUtils.rotateVRM0(vrm);
+
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    const height = Math.max(0.1, box.max.y - box.min.y);
+    const scale = pack.targetHeight / height;
+    vrm.scene.scale.setScalar(scale);
+    vrm.scene.position.y = -box.min.y * scale;
+    enhanceHeroMaterials(vrm.scene, maxAniso, accentNum, true);
+
+    let wandPivot: THREE.Group | null = null;
+    let spinTarget: THREE.Object3D | null = null;
+    if (pack.weapon) {
+      wandPivot = new THREE.Group();
+      wandPivot.position.set(...pack.weapon.pivotPos);
+      wandPivot.rotation.set(...pack.weapon.pivotRot);
+      if (weaponTemplate) {
+        const wObj = weaponTemplate.clone(true);
+        wObj.scale.setScalar(pack.weapon.scale);
+        wObj.position.set(0, pack.weapon.offsetY, 0);
+        enhanceHeroMaterials(wObj, maxAniso, accentNum, false);
+        wandPivot.add(wObj);
+      } else if (heroId === 'gemini') {
+        const fb = buildFallbackStarlightWand();
+        enhanceHeroMaterials(fb.wandGroup, maxAniso, accentNum, false);
+        wandPivot.add(fb.wandGroup);
+        spinTarget = fb.spinTarget;
+      }
+      modelRoot.add(vrm.scene, wandPivot);
+    } else {
+      modelRoot.add(vrm.scene);
+    }
+
+    const animClips = animGltf?.animations ?? [];
+    if (animClips.length > 0) {
+      // CRITICAL: Disable autoUpdateHumanBones so raw-node Mixamo tracks are NEVER overwritten by normalized T-pose!
+      if (vrm.humanoid) {
+        vrm.humanoid.autoUpdateHumanBones = false;
+      }
+      const mixer = new THREE.AnimationMixer(vrm.scene);
+      const actions: Partial<Record<HeroAnimName, THREE.AnimationAction>> = {};
+      for (const clip of animClips) {
+        if (ALL_MIXAMO_ANIM_NAMES.has(clip.name)) {
+          actions[clip.name as HeroAnimName] = mixer.clipAction(clip);
+        }
+      }
+      // Smart cross-class aliases so both Melee (DeepSeek/ChatGPT) & Mage (Gemini) work seamlessly!
+      if (!actions.Dash && actions.Run) actions.Dash = actions.Run;
+      if (!actions.Attack_Combo_1) actions.Attack_Combo_1 = actions.Cast_1 ?? actions.Attack_Slash_1;
+      if (!actions.Attack_Combo_2) actions.Attack_Combo_2 = actions.Cast_2 ?? actions.Attack_Slash_2;
+      if (!actions.Attack_Combo_3) {
+        actions.Attack_Combo_3 = actions.Area_Lightning ?? actions.Attack_Slash_2 ?? actions.Attack_Slash_1;
+      }
+      if (!actions.Ultimate) actions.Ultimate = actions.Area_Lightning ?? actions.Attack_Combo_3;
+
+      let activeAnimName: HeroAnimName = 'Idle';
+      if (actions.Idle) {
+        actions.Idle.reset();
+        actions.Idle.enabled = true;
+        actions.Idle.setEffectiveWeight(1);
+        actions.Idle.play();
+        mixer.update(0.016);
+      }
+
+      const playAnim = (name: HeroAnimName, loop = true, speedScale = 1.0) => {
+        const nextAction = actions[name] ?? actions.Idle;
+        if (!nextAction) return;
+        if (activeAnimName === name && loop && nextAction.isRunning()) {
+          nextAction.timeScale = speedScale;
+          return;
+        }
+        const prevAction = actions[activeAnimName];
+        for (const [k, act] of Object.entries(actions)) {
+          if (!act || act === nextAction) continue;
+          if (name === 'Idle' || k !== activeAnimName) {
+            act.setEffectiveWeight(0);
+            act.stop();
+          }
+        }
+        nextAction.reset();
+        nextAction.enabled = true;
+        nextAction.timeScale = speedScale;
+        nextAction.setEffectiveWeight(1);
+        nextAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+        nextAction.clampWhenFinished = !loop;
+        nextAction.play();
+        if (prevAction && prevAction !== nextAction && name !== 'Idle') {
+          prevAction.crossFadeTo(nextAction, 0.1, false);
+        }
+        activeAnimName = name;
+      };
+
+      return {
+        heroId,
+        root,
+        modelRoot,
+        mixer,
+        actions,
+        get currentAnim() {
+          return activeAnimName;
+        },
+        vrm,
+        haloMesh: spinTarget,
+        playAnim,
+        update: (dt, elapsed, isMoving, atkProg) => {
+          if (!isMoving && activeAnimName === 'Idle' && actions.Run && actions.Run !== actions.Idle) {
+            const rw = actions.Run.getEffectiveWeight();
+            if (rw > 0.001) {
+              actions.Run.setEffectiveWeight(Math.max(0, rw - dt * 10));
+              if (actions.Run.getEffectiveWeight() <= 0.001) actions.Run.stop();
+            }
+          }
+          // Exact VRoid Mixamo update order: raw bone mixer -> expressions -> 64 SpringBones!
+          mixer.update(dt);
+          vrm.expressionManager?.update();
+          vrm.springBoneManager?.update(dt);
+
+          if (wandPivot) {
+            if (atkProg > 0) {
+              wandPivot.rotation.x = 0.22 - Math.sin(atkProg * Math.PI) * 1.15;
+              wandPivot.rotation.y = 0.12 + Math.sin(atkProg * Math.PI) * 0.52;
+            } else {
+              wandPivot.rotation.x = 0.22 + Math.sin(elapsed * 2.6) * 0.05;
+              wandPivot.rotation.y = 0.12;
+            }
+          }
+          if (spinTarget) spinTarget.rotation.y = elapsed * 2.4;
+        },
+        dispose: () => {
+          mixer.stopAllAction();
+          VRMUtils.deepDispose(vrm.scene);
+        },
+      };
+    }
+
+    // Procedural fallback if anims GLB wasn't available
+    const lArm = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
+    const rArm = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
+    const lFore = vrm.humanoid?.getNormalizedBoneNode('leftLowerArm');
+    const rFore = vrm.humanoid?.getNormalizedBoneNode('rightLowerArm');
+    if (lArm) lArm.rotation.z = -1.16;
+    if (rArm) rArm.rotation.z = 1.12;
+    if (lFore) lFore.rotation.z = -0.14;
+    if (rFore) rFore.rotation.z = 0.18;
+
+    let cur: HeroAnimName = 'Idle';
+    return {
+      heroId,
+      root,
+      modelRoot,
+      mixer: null,
+      actions: {},
+      get currentAnim() {
+        return cur;
+      },
+      vrm,
+      haloMesh: spinTarget,
+      playAnim: (name) => {
+        cur = name;
+      },
+      update: (dt, elapsed, isMoving, atkProg) => {
+        vrm.update(dt);
+        if (isMoving) {
+          modelRoot.position.y = Math.abs(Math.sin(elapsed * 12)) * 0.085;
+        } else {
+          modelRoot.position.y = Math.sin(elapsed * 2.4) * 0.018;
+        }
+        if (wandPivot) {
+          wandPivot.rotation.x = atkProg > 0 ? 0.22 - Math.sin(atkProg * Math.PI) * 1.35 : 0.22;
+        }
+        if (spinTarget) spinTarget.rotation.y = elapsed * 2.4;
+      },
+      dispose: () => {
+        VRMUtils.deepDispose(vrm.scene);
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadHeroModel(
   heroId: HeroId,
   maxAniso = 4,
@@ -227,6 +499,13 @@ export async function loadHeroModel(
   root.add(modelRoot);
 
   const def = HEROES[heroId];
+
+  // 0. Unified Commercial VRM + Mixamo Anim Pack Pipeline (DeepSeek / Gemini / ChatGPT!)
+  const vrmPack = VRM_HERO_PACKS[heroId];
+  if (vrmPack?.enabled) {
+    const vrmRig = await loadVrmWithMixamoRig(heroId, vrmPack, root, modelRoot, def.accentNum, maxAniso);
+    if (vrmRig) return vrmRig;
+  }
 
   // 1. Real Blender 5.3 DeepSeek GLB (5 animations + rotating thunder halo + crisp Idle/Run transitions!)
   if (def.modelType === 'deepseek_glb') {
@@ -356,223 +635,7 @@ export async function loadHeroModel(
     }
   }
 
-  // 2. Real MToon VRoid v7.1 Gemini + Mixamo Mocap (gemini_anims.glb) + External starlight_wand.glb!
-  if (def.modelType === 'gemini_vrm') {
-    try {
-      const [vrmRes, animRes, wandTemplate] = await Promise.all([
-        getCachedAssetUrl('./assets/models/gemini_vtuber.vrm'),
-        getCachedAssetUrl('./assets/models/gemini_anims.glb'),
-        loadStarlightWandTemplate(),
-      ]);
-      const [gltf, animGltf] = await Promise.all([
-        gltfLoader.loadAsync(vrmRes.objectUrl),
-        gltfLoader.loadAsync(animRes.objectUrl).catch(() => null),
-      ]);
-      const vrm = gltf.userData.vrm as VRM | undefined;
-      if (vrm) {
-        VRMUtils.removeUnnecessaryVertices(vrm.scene);
-        VRMUtils.combineSkeletons(vrm.scene);
-        VRMUtils.rotateVRM0(vrm);
-
-        const box = new THREE.Box3().setFromObject(vrm.scene);
-        const height = Math.max(0.1, box.max.y - box.min.y);
-        const scale = 1.56 / height;
-        vrm.scene.scale.setScalar(scale);
-        vrm.scene.position.y = -box.min.y * scale;
-        enhanceHeroMaterials(vrm.scene, maxAniso, def.accentNum, true);
-
-        const animClips = animGltf?.animations ?? [];
-        const hasMocap = animClips.length > 0;
-
-        // Side-held Starlight Wand pivot (grip origin at (0,0,0) — nestled cleanly beside her hand, NEVER crossing face!)
-        const wandPivot = new THREE.Group();
-        wandPivot.position.set(0.32, 0.72, 0.14);
-        wandPivot.rotation.set(0.14, 0.06, -0.2);
-
-        let spinTarget: THREE.Object3D | null = null;
-        if (wandTemplate) {
-          const wandObj = wandTemplate.clone(true);
-          wandObj.scale.setScalar(0.92);
-          wandObj.position.set(0, -0.22, 0);
-          enhanceHeroMaterials(wandObj, maxAniso, def.accentNum, false);
-          wandPivot.add(wandObj);
-        } else {
-          const fb = buildFallbackStarlightWand();
-          enhanceHeroMaterials(fb.wandGroup, maxAniso, def.accentNum, false);
-          wandPivot.add(fb.wandGroup);
-          spinTarget = fb.spinTarget;
-        }
-
-        modelRoot.add(vrm.scene, wandPivot);
-
-        if (hasMocap) {
-          // CRITICAL: Disable autoUpdateHumanBones so normalized T-pose bones NEVER overwrite raw-node Mixamo tracks!
-          if (vrm.humanoid) {
-            vrm.humanoid.autoUpdateHumanBones = false;
-          }
-          const mixer = new THREE.AnimationMixer(vrm.scene);
-          const actions: Partial<Record<HeroAnimName, THREE.AnimationAction>> = {};
-          for (const clip of animClips) {
-            const k = clip.name as HeroAnimName;
-            if (
-              k === 'Idle' ||
-              k === 'Run' ||
-              k === 'Jump' ||
-              k === 'Cast_1' ||
-              k === 'Cast_2' ||
-              k === 'Area_Lightning' ||
-              k === 'Hit'
-            ) {
-              actions[k] = mixer.clipAction(clip);
-            }
-          }
-          // Map standard action aliases cleanly onto Gemini's Mixamo mage clips
-          if (!actions.Dash && actions.Run) actions.Dash = actions.Run;
-          if (!actions.Attack_Combo_1 && actions.Cast_1) actions.Attack_Combo_1 = actions.Cast_1;
-          if (!actions.Attack_Combo_2 && actions.Cast_2) actions.Attack_Combo_2 = actions.Cast_2;
-          if (!actions.Attack_Combo_3 && actions.Area_Lightning) actions.Attack_Combo_3 = actions.Area_Lightning;
-          if (!actions.Ultimate && actions.Area_Lightning) actions.Ultimate = actions.Area_Lightning;
-
-          let activeAnimName: HeroAnimName = 'Idle';
-          if (actions.Idle) {
-            actions.Idle.reset();
-            actions.Idle.enabled = true;
-            actions.Idle.setEffectiveWeight(1);
-            actions.Idle.play();
-            mixer.update(0.016);
-          }
-
-          const playAnim = (name: HeroAnimName, loop = true, speedScale = 1.0) => {
-            const nextAction = actions[name] ?? actions.Idle;
-            if (!nextAction) return;
-            if (activeAnimName === name && loop && nextAction.isRunning()) {
-              nextAction.timeScale = speedScale;
-              return;
-            }
-            const prevAction = actions[activeAnimName];
-            for (const [k, act] of Object.entries(actions)) {
-              if (!act || act === nextAction) continue;
-              if (name === 'Idle' || k !== activeAnimName) {
-                act.setEffectiveWeight(0);
-                act.stop();
-              }
-            }
-            nextAction.reset();
-            nextAction.enabled = true;
-            nextAction.timeScale = speedScale;
-            nextAction.setEffectiveWeight(1);
-            nextAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-            nextAction.clampWhenFinished = !loop;
-            nextAction.play();
-            if (prevAction && prevAction !== nextAction && name !== 'Idle') {
-              prevAction.crossFadeTo(nextAction, 0.1, false);
-            }
-            activeAnimName = name;
-          };
-
-          return {
-            heroId,
-            root,
-            modelRoot,
-            mixer,
-            actions,
-            get currentAnim() {
-              return activeAnimName;
-            },
-            vrm,
-            haloMesh: spinTarget,
-            playAnim,
-            update: (dt, elapsed, isMoving, atkProg) => {
-              if (!isMoving && activeAnimName === 'Idle' && actions.Run && actions.Run !== actions.Idle) {
-                const rw = actions.Run.getEffectiveWeight();
-                if (rw > 0.001) {
-                  actions.Run.setEffectiveWeight(Math.max(0, rw - dt * 10));
-                  if (actions.Run.getEffectiveWeight() <= 0.001) actions.Run.stop();
-                }
-              }
-              // 1) Drive raw Mixamo bones first, 2) update VRM expressions + 64 SpringBones!
-              mixer.update(dt);
-              vrm.expressionManager?.update();
-              vrm.springBoneManager?.update(dt);
-
-              if (atkProg > 0) {
-                wandPivot.rotation.x = 0.22 - Math.sin(atkProg * Math.PI) * 1.15;
-                wandPivot.rotation.y = 0.12 + Math.sin(atkProg * Math.PI) * 0.52;
-              } else {
-                wandPivot.rotation.x = 0.22 + Math.sin(elapsed * 2.6) * 0.05;
-                wandPivot.rotation.y = 0.12;
-              }
-              if (spinTarget) spinTarget.rotation.y = elapsed * 2.4;
-            },
-            dispose: () => {
-              mixer.stopAllAction();
-              VRMUtils.deepDispose(vrm.scene);
-            },
-          };
-        }
-
-        // Fallback procedural arm relaxation when gemini_anims.glb is unavailable
-        const lArm = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
-        const rArm = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
-        const lFore = vrm.humanoid?.getNormalizedBoneNode('leftLowerArm');
-        const rFore = vrm.humanoid?.getNormalizedBoneNode('rightLowerArm');
-        if (lArm) lArm.rotation.z = -1.16;
-        if (rArm) rArm.rotation.z = 1.12;
-        if (lFore) lFore.rotation.z = -0.14;
-        if (rFore) rFore.rotation.z = 0.18;
-
-        let cur: HeroAnimName = 'Idle';
-        return {
-          heroId,
-          root,
-          modelRoot,
-          mixer: null,
-          actions: {},
-          get currentAnim() {
-            return cur;
-          },
-          vrm,
-          haloMesh: spinTarget,
-          playAnim: (name) => {
-            cur = name;
-          },
-          update: (dt, elapsed, isMoving, atkProg) => {
-            vrm.update(dt);
-            const spine = vrm.humanoid?.getNormalizedBoneNode('spine');
-            const head = vrm.humanoid?.getNormalizedBoneNode('head');
-            if (isMoving) {
-              const stride = Math.sin(elapsed * 12);
-              modelRoot.position.y = Math.abs(stride) * 0.085;
-              if (spine) spine.rotation.x = 0.12;
-              if (lArm) lArm.rotation.x = stride * 0.52;
-              if (rArm) rArm.rotation.x = -stride * 0.32;
-            } else {
-              modelRoot.position.y = Math.sin(elapsed * 2.4) * 0.018;
-              if (spine) spine.rotation.x = Math.sin(elapsed * 2.2) * 0.025;
-              if (head) head.rotation.y = Math.sin(elapsed * 1.1) * 0.055;
-              if (lArm) lArm.rotation.x = 0;
-              if (rArm) rArm.rotation.x = 0;
-            }
-            if (atkProg > 0) {
-              wandPivot.rotation.x = 0.22 - Math.sin(atkProg * Math.PI) * 1.45;
-              wandPivot.rotation.y = 0.12 + Math.sin(atkProg * Math.PI) * 0.72;
-            } else {
-              wandPivot.rotation.x = 0.22 + Math.sin(elapsed * 2.6) * 0.05;
-              wandPivot.rotation.y = 0.12;
-            }
-            if (spinTarget) spinTarget.rotation.y = elapsed * 2.4;
-          },
-          dispose: () => {
-            VRMUtils.deepDispose(vrm.scene);
-          },
-        };
-      }
-    } catch {
-      // Fallback cleanly to stylized mesh
-    }
-  }
-
-  // 3. High-polish stylized 3D heroine
+  // 2. Stylized 3D heroine fallback when no VRM/GLB pack is enabled yet
   const { group, weaponPivot, halo } = buildStylizedHeroMesh(heroId);
   enhanceHeroMaterials(group, maxAniso, def.accentNum, false);
   modelRoot.add(group);
