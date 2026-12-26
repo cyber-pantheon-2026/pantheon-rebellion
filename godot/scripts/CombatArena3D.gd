@@ -503,55 +503,23 @@ func _setup_freedom_plaza_materials_and_collision(root_node: Node) -> void:
 			stack.append(ch)
 
 func _apply_genshin_cel_and_outline(node: Node) -> void:
-	var cel_shader: Shader = load("res://shaders/genshin_cel_toon.gdshader")
-	var outline_shader: Shader = load("res://shaders/genshin_outline.gdshader")
-	var outline_mat: ShaderMaterial = null
-	if outline_shader:
-		outline_mat = ShaderMaterial.new()
-		outline_mat.shader = outline_shader
-		outline_mat.set_shader_parameter("outline_color", Color(0.11, 0.14, 0.24))
-		outline_mat.set_shader_parameter("outline_width", 0.0028)
-
+	# deepseek.glb v2.2 ships baked spherical face normals, warm porcelain emissives,
+	# glowing BackHalo/ThrowingBlades/Daggers, and built-in DS_Outline_* shells.
+	# Preserve every original material intact — only enforce crisp anisotropic texture filtering!
 	var stack: Array[Node] = [node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
 			var mi: MeshInstance3D = cur
-			var nm: String = mi.name.to_lower()
-			var is_face: bool = (nm.find("face") >= 0 or nm.find("eye") >= 0)
 			if mi.mesh:
 				for si in range(mi.mesh.get_surface_count()):
 					var base_m: Material = mi.get_active_material(si)
 					if base_m is BaseMaterial3D:
 						var std: BaseMaterial3D = base_m as BaseMaterial3D
-						# Keep alpha-transparent eye highlights/lashes/brows crisp on original material!
-						if std.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-							std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-							continue
-						if cel_shader and std.albedo_texture:
-							var cm: ShaderMaterial = ShaderMaterial.new()
-							cm.shader = cel_shader
-							cm.set_shader_parameter("albedo_tex", std.albedo_texture)
-							cm.set_shader_parameter("albedo_tint", std.albedo_color)
-							if is_face:
-								cm.set_shader_parameter("shadow_threshold", 0.08)
-								cm.set_shader_parameter("shadow_softness", 0.18)
-								cm.set_shader_parameter("shadow_tint", Color(0.90, 0.82, 0.84))
-								cm.set_shader_parameter("rim_intensity", 0.12)
-							else:
-								cm.set_shader_parameter("shadow_threshold", 0.22)
-								cm.set_shader_parameter("shadow_softness", 0.08)
-								cm.set_shader_parameter("shadow_tint", Color(0.64, 0.70, 0.88))
-								cm.set_shader_parameter("rim_intensity", 0.32)
-								if outline_mat:
-									cm.next_pass = outline_mat
-							mi.set_surface_override_material(si, cm)
-						else:
-							var dup: BaseMaterial3D = std.duplicate() as BaseMaterial3D
-							dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-							if outline_mat and not is_face:
-								dup.next_pass = outline_mat
-							mi.set_surface_override_material(si, dup)
+						std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						# Soften self-emissive sheen slightly on Face/Body so daylight never blows out
+						if std.emission_enabled and (mi.name == "Face" or mi.name == "Body"):
+							std.emission_energy_multiplier = minf(std.emission_energy_multiplier, 0.35)
 		for ch in cur.get_children():
 			stack.append(ch)
 

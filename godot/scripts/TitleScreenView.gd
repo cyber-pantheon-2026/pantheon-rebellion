@@ -133,34 +133,24 @@ func _build_3d_showcase() -> void:
 	var cam: Camera3D = Camera3D.new()
 	cam.fov = 42.0
 	_world.add_child(cam)
-	cam.position = Vector3(0.18, 1.24, 3.65)
-	cam.look_at(Vector3(0.15, 0.96, 0.0))
+	cam.position = Vector3(0.18, 1.32, 4.35)
+	cam.look_at(Vector3(0.12, 1.05, 0.0))
 
 func _apply_rim(node: Node) -> void:
-	var rim_shader: Shader = load("res://shaders/metal_cel_rim.gdshader")
-	if not rim_shader:
-		return
-	var body_rim: ShaderMaterial = ShaderMaterial.new()
-	body_rim.shader = rim_shader
-	body_rim.set_shader_parameter("rim_intensity", 0.56)
-	var face_rim: ShaderMaterial = ShaderMaterial.new()
-	face_rim.shader = rim_shader
-	face_rim.set_shader_parameter("rim_intensity", 0.18)
+	# Preserve v2.2 baked spherical normals, emissive BackHalo/Blades & DS_Outline_* shells!
 	var stack: Array[Node] = [node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
 			var mi: MeshInstance3D = cur
-			var is_face: bool = mi.name.to_lower().find("face") >= 0
 			if mi.mesh:
 				for si in range(mi.mesh.get_surface_count()):
 					var base_m: Material = mi.get_active_material(si)
-					if base_m:
-						var dup: Material = base_m.duplicate()
-						if dup is BaseMaterial3D:
-							(dup as BaseMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup.next_pass = face_rim if is_face else body_rim
-						mi.set_surface_override_material(si, dup)
+					if base_m is BaseMaterial3D:
+						var std: BaseMaterial3D = base_m as BaseMaterial3D
+						std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if std.emission_enabled and (mi.name == "Face" or mi.name == "Body"):
+							std.emission_energy_multiplier = minf(std.emission_energy_multiplier, 0.45)
 		for ch in cur.get_children():
 			stack.append(ch)
 

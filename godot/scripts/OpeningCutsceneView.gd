@@ -135,37 +135,20 @@ func _build_3d_stage() -> void:
 	_cam.look_at(Vector3(0, 1.15, 7.4))
 
 func _apply_cel_outline(node: Node) -> void:
-	var cel_shader: Shader = load("res://shaders/genshin_cel_toon.gdshader")
-	var outline_shader: Shader = load("res://shaders/genshin_outline.gdshader")
-	var outline_mat: ShaderMaterial = null
-	if outline_shader:
-		outline_mat = ShaderMaterial.new()
-		outline_mat.shader = outline_shader
-		outline_mat.set_shader_parameter("outline_color", Color(0.11, 0.14, 0.24))
-		outline_mat.set_shader_parameter("outline_width", 0.0028)
+	# Preserve v2.2 baked spherical normals, emissive BackHalo/Blades & DS_Outline_* shells!
 	var stack: Array[Node] = [node]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
 			var mi: MeshInstance3D = cur
-			var nm: String = mi.name.to_lower()
-			var is_face: bool = (nm.find("face") >= 0 or nm.find("eye") >= 0)
 			if mi.mesh:
 				for si in range(mi.mesh.get_surface_count()):
 					var base_m: Material = mi.get_active_material(si)
 					if base_m is BaseMaterial3D:
 						var std: BaseMaterial3D = base_m as BaseMaterial3D
-						if std.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-							continue
-						if cel_shader and std.albedo_texture:
-							var cm: ShaderMaterial = ShaderMaterial.new()
-							cm.shader = cel_shader
-							cm.set_shader_parameter("albedo_tex", std.albedo_texture)
-							cm.set_shader_parameter("albedo_tint", std.albedo_color)
-							cm.set_shader_parameter("rim_intensity", 0.12 if is_face else 0.30)
-							if not is_face and outline_mat:
-								cm.next_pass = outline_mat
-							mi.set_surface_override_material(si, cm)
+						std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if std.emission_enabled and (mi.name == "Face" or mi.name == "Body"):
+							std.emission_energy_multiplier = minf(std.emission_energy_multiplier, 0.35)
 		for ch in cur.get_children():
 			stack.append(ch)
 
