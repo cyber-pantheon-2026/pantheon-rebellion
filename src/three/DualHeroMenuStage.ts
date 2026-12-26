@@ -1,24 +1,43 @@
 import * as THREE from 'three';
 import { getStageDef } from '../data/gameData';
 import type { HeroId, StageId } from '../types/game';
+import { buildChapterBackdrop, type ChapterBackdropHandle } from './chapterBackdrops';
 import { loadHeroModel, type HeroModelHandle } from './heroModels';
+import {
+  createSafePostPipeline,
+  createSkyStudioEnvironment,
+  getProceduralSurfaceMaps,
+  type SafePostPipeline,
+} from './visualPipeline';
 import { createSafeWebGLRenderer } from './webglFactory';
 
+export type ShowcaseCameraPreset = 'hub' | 'title';
+
 /**
- * Full-screen interactive 3D Dual-Hero Showcase Stage for the Chapter Select Menu.
- * Displays the player's chosen 1P (Primary) and 2P (Tag Partner) standing side-by-side
- * on a glowing astral pedestal in the center of the screen!
+ * Full-screen interactive 3D Dual-Hero Showcase Stage for BOTH the DMC5 Title Screen
+ * and the 7-Chapter Dual-Hero Hub. Dynamically swaps 3D chapter landmarks, PMREM
+ * environment reflections, 2048px soft shadows, rim lighting, and Post-Processing!
  */
 export class DualHeroMenuStage {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly post: SafePostPipeline;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly stageGroup: THREE.Group;
+  private readonly backdropHost: THREE.Group;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly accentLight: THREE.PointLight;
   private readonly ringOuter: THREE.Mesh;
   private readonly ringInner: THREE.Mesh;
   private readonly dustPoints: THREE.Points;
+
+  private backdropHandle: ChapterBackdropHandle | null = null;
+  private currentEnvTex: THREE.Texture | null = null;
+  private currentStageId: StageId | null = null;
+  private cameraPreset: ShowcaseCameraPreset = 'hub';
 
   private primaryRig: HeroModelHandle | null = null;
   private secondaryRig: HeroModelHandle | null = null;
@@ -33,75 +52,98 @@ export class DualHeroMenuStage {
   private disposed = false;
   private resizeObserver: ResizeObserver | null = null;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, preset: ShowcaseCameraPreset = 'hub') {
     this.container = container;
+    this.cameraPreset = preset;
     const rect = container.getBoundingClientRect();
     const w = Math.max(2, Math.floor(rect.width || window.innerWidth));
     const h = Math.max(2, Math.floor(rect.height || window.innerHeight));
 
-    const { renderer } = createSafeWebGLRenderer(true);
+    const { renderer, tier } = createSafeWebGLRenderer(true);
     this.renderer = renderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
-    this.renderer.domElement.dataset.testid = 'menu-dual-hero-canvas';
+    this.renderer.domElement.dataset.testid =
+      preset === 'title' ? 'title-3d-canvas' : 'menu-dual-hero-canvas';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#090716');
-    this.scene.fog = new THREE.FogExp2('#090716', 0.045);
+    this.scene.background = new THREE.Color('#0c0b1e');
+    this.scene.fog = new THREE.FogExp2('#101228', 0.022);
 
-    this.camera = new THREE.PerspectiveCamera(34, w / h, 0.2, 80);
+    this.camera = new THREE.PerspectiveCamera(35, w / h, 0.2, 120);
     this.applyResponsiveCamera(w, h);
 
-    // Dramatic 3-point anime showcase lighting
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e1136, 1.15);
-    this.scene.add(hemi);
+    // Pro Multi-Light Rig: Warm/Cool Hemisphere + 2048px Soft-Shadow Key Sun + Dramatic Rim Light
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x24173c, 1.05);
+    this.scene.add(this.hemiLight);
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.9);
-    key.position.set(3.2, 5.5, 4.2);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    this.scene.add(key);
+    this.keyLight = new THREE.DirectionalLight(0xfff5e4, 2.05);
+    this.keyLight.position.set(4.6, 7.5, 5.2);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.bias = -0.0004;
+    this.keyLight.shadow.camera.left = -6;
+    this.keyLight.shadow.camera.right = 6;
+    this.keyLight.shadow.camera.top = 6;
+    this.keyLight.shadow.camera.bottom = -4;
+    this.keyLight.shadow.camera.near = 1;
+    this.keyLight.shadow.camera.far = 28;
+    this.scene.add(this.keyLight);
 
-    const rim = new THREE.DirectionalLight(0x67e8f9, 1.35);
-    rim.position.set(-3.8, 3.2, -3.5);
-    this.scene.add(rim);
+    this.rimLight = new THREE.DirectionalLight(0x67e8f9, 1.65);
+    this.rimLight.position.set(-4.5, 3.8, -4.6);
+    this.scene.add(this.rimLight);
 
-    this.accentLight = new THREE.PointLight(0x38bdf8, 3.6, 14);
-    this.accentLight.position.set(0, 2.3, 1.2);
+    this.accentLight = new THREE.PointLight(0x38bdf8, 3.4, 15);
+    this.accentLight.position.set(0, 2.35, 1.35);
     this.scene.add(this.accentLight);
 
-    // Center Astral Pedestal & Dual Rotating Rings
+    // Dynamic 3D Chapter Landmark Host
+    this.backdropHost = new THREE.Group();
+    this.scene.add(this.backdropHost);
+
+    // Center Astral Pedestal with Procedural PBR Normal & Roughness Maps
     this.stageGroup = new THREE.Group();
     this.scene.add(this.stageGroup);
 
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const metalMaps = getProceduralSurfaceMaps('metal', 3, 3);
+    const marbleMaps = getProceduralSurfaceMaps('marble', 2, 2);
+    metalMaps.normalMap.anisotropy = Math.min(8, maxAniso);
+    marbleMaps.normalMap.anisotropy = Math.min(8, maxAniso);
+
     const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.6, 2.9, 0.24, 48),
+      new THREE.CylinderGeometry(2.65, 3.0, 0.26, 48),
       new THREE.MeshStandardMaterial({
-        color: 0x141029,
-        roughness: 0.28,
+        color: 0x181532,
+        normalMap: metalMaps.normalMap,
+        roughnessMap: metalMaps.roughnessMap,
+        roughness: 0.34,
         metalness: 0.72,
       }),
     );
-    floor.position.y = -0.12;
+    floor.position.y = -0.13;
     floor.receiveShadow = true;
     this.stageGroup.add(floor);
 
     const innerDisk = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.15, 2.15, 0.03, 48),
+      new THREE.CylinderGeometry(2.18, 2.18, 0.04, 48),
       new THREE.MeshStandardMaterial({
-        color: 0x1d163c,
+        color: 0x221b44,
         emissive: 0x0f172a,
-        roughness: 0.22,
-        metalness: 0.65,
+        normalMap: marbleMaps.normalMap,
+        roughnessMap: marbleMaps.roughnessMap,
+        roughness: 0.26,
+        metalness: 0.58,
       }),
     );
     innerDisk.position.y = 0.01;
@@ -109,30 +151,42 @@ export class DualHeroMenuStage {
     this.stageGroup.add(innerDisk);
 
     this.ringOuter = new THREE.Mesh(
-      new THREE.TorusGeometry(2.42, 0.032, 10, 64),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }),
+      new THREE.TorusGeometry(2.44, 0.036, 10, 64),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 1.5,
+        roughness: 0.2,
+        metalness: 0.8,
+      }),
     );
     this.ringOuter.rotation.x = Math.PI / 2;
     this.ringOuter.position.y = 0.05;
     this.stageGroup.add(this.ringOuter);
 
     this.ringInner = new THREE.Mesh(
-      new THREE.TorusGeometry(1.72, 0.022, 8, 48),
-      new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.7 }),
+      new THREE.TorusGeometry(1.74, 0.024, 8, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0xa78bfa,
+        emissive: 0xa78bfa,
+        emissiveIntensity: 1.25,
+        roughness: 0.2,
+        metalness: 0.8,
+      }),
     );
     this.ringInner.rotation.x = Math.PI / 2;
-    this.ringInner.position.y = 0.04;
+    this.ringInner.position.y = 0.045;
     this.stageGroup.add(this.ringInner);
 
-    // Ambient floating star motes
-    const moteCount = 90;
+    // Floating Luminous Motes
+    const moteCount = 100;
     const posArr = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 1.4 + Math.random() * 4.5;
+      const r = 1.6 + Math.random() * 6.0;
       posArr[i * 3] = Math.cos(a) * r;
-      posArr[i * 3 + 1] = 0.2 + Math.random() * 3.4;
-      posArr[i * 3 + 2] = Math.sin(a) * r - 0.5;
+      posArr[i * 3 + 1] = 0.25 + Math.random() * 4.5;
+      posArr[i * 3 + 2] = Math.sin(a) * r - 1.5;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
@@ -140,16 +194,18 @@ export class DualHeroMenuStage {
       pGeo,
       new THREE.PointsMaterial({
         color: 0x7dd3fc,
-        size: 0.055,
+        size: 0.06,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     this.scene.add(this.dustPoints);
 
-    // Pointer orbit drag to admire the dual heroes
+    // Safe Post-Processing Pipeline (ACES Filmic + Bloom + Vignette)
+    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.1);
+
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
@@ -162,7 +218,7 @@ export class DualHeroMenuStage {
           const nw = Math.max(2, Math.floor(e.contentRect.width));
           const nh = Math.max(2, Math.floor(e.contentRect.height));
           this.applyResponsiveCamera(nw, nh);
-          this.renderer.setSize(nw, nh, false);
+          this.post.setSize(nw, nh);
         }
       });
       this.resizeObserver.observe(container);
@@ -172,27 +228,79 @@ export class DualHeroMenuStage {
     this.rafId = requestAnimationFrame(this.animate);
   }
 
+  public setGamma(gamma: number): void {
+    this.post.setGamma(gamma);
+  }
+
+  public setCameraPreset(preset: ShowcaseCameraPreset): void {
+    this.cameraPreset = preset;
+    const rect = this.container.getBoundingClientRect();
+    this.applyResponsiveCamera(
+      Math.max(2, Math.floor(rect.width || window.innerWidth)),
+      Math.max(2, Math.floor(rect.height || window.innerHeight)),
+    );
+  }
+
   private applyResponsiveCamera(w: number, h: number): void {
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
-    if (aspect < 0.85) {
-      // Portrait mobile framing: pull back & aim lower so both heroes sit cleanly in the upper open viewport!
-      this.camera.fov = 38;
-      this.camera.position.set(0, 1.48, 7.6);
-      this.camera.lookAt(0, 0.15, 0);
+    if (this.cameraPreset === 'title') {
+      if (aspect < 0.85) {
+        this.camera.fov = 38;
+        this.camera.position.set(0, 1.48, 6.2);
+        this.camera.lookAt(0, 0.72, 0);
+      } else {
+        // DMC5 Title composition: Hero stands dramatically right-of-center while sleek menu sits left!
+        this.camera.fov = 34;
+        this.camera.position.set(-1.15, 1.48, 4.95);
+        this.camera.lookAt(-0.72, 1.02, -0.4);
+      }
+    } else if (aspect < 0.85) {
+      // Portrait mobile framing: pull back & aim lower so both heroes sit cleanly in upper open viewport
+      this.camera.fov = 39;
+      this.camera.position.set(0, 1.52, 7.6);
+      this.camera.lookAt(0, 0.2, 0);
     } else {
-      this.camera.fov = 34;
-      this.camera.position.set(0, 1.62, 5.15);
-      this.camera.lookAt(0, 0.96, 0);
+      this.camera.fov = 35;
+      this.camera.position.set(0, 1.64, 5.25);
+      this.camera.lookAt(0, 1.0, -0.6);
     }
     this.camera.updateProjectionMatrix();
   }
 
   public setStageTheme(stageId: StageId): void {
+    if (this.currentStageId === stageId) return;
+    this.currentStageId = stageId;
     const def = getStageDef(stageId);
+
+    // 1. Update dramatic lighting & fog matching the chapter
     this.accentLight.color.setHex(def.accentNum);
-    (this.ringOuter.material as THREE.MeshBasicMaterial).color.setHex(def.accentNum);
+    this.rimLight.color.setHex(def.accentNum);
+    const outerMat = this.ringOuter.material as THREE.MeshStandardMaterial;
+    outerMat.color.setHex(def.accentNum);
+    outerMat.emissive.setHex(def.accentNum);
     (this.dustPoints.material as THREE.PointsMaterial).color.setHex(def.accentNum);
+
+    this.scene.fog = new THREE.FogExp2(def.skyTopHex, stageId === 'plaza' ? 0.016 : 0.022);
+    this.hemiLight.color.set(def.skyBottomHex);
+    this.keyLight.color.set(
+      stageId === 'anthropic_hq' || stageId === 'white_house' ? 0xffdfb8 : 0xfff8eb,
+    );
+
+    // 2. Refresh PMREM Studio/Sky Environment Reflections
+    const nextEnv = createSkyStudioEnvironment(this.renderer, def.skyTopHex, def.skyBottomHex);
+    if (this.currentEnvTex) this.currentEnvTex.dispose();
+    this.currentEnvTex = nextEnv;
+    this.scene.environment = nextEnv;
+
+    // 3. Swap 3D Chapter Architectural Landmark Backdrop immediately!
+    if (this.backdropHandle) {
+      this.backdropHost.remove(this.backdropHandle.group);
+      this.backdropHandle.dispose();
+    }
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.backdropHandle = buildChapterBackdrop(stageId, maxAniso);
+    this.backdropHost.add(this.backdropHandle.group);
   }
 
   public async setHeroes(primaryId: HeroId, secondaryId: HeroId | null): Promise<void> {
@@ -223,16 +331,14 @@ export class DualHeroMenuStage {
     this.secondaryRig = sRig;
 
     if (sRig) {
-      // Side-by-side heroic stance (1P slightly left-forward, 2P right-companion!)
       pRig.root.position.set(-0.68, 0.02, 0.24);
       pRig.root.rotation.y = 0.2;
       sRig.root.position.set(0.74, 0.02, -0.22);
       sRig.root.rotation.y = -0.24;
       this.stageGroup.add(pRig.root, sRig.root);
     } else {
-      // Solo centered hero stance
-      pRig.root.position.set(0, 0.02, 0.12);
-      pRig.root.rotation.y = 0;
+      pRig.root.position.set(0, 0.02, 0.14);
+      pRig.root.rotation.y = 0.08;
       this.stageGroup.add(pRig.root);
     }
   }
@@ -246,7 +352,7 @@ export class DualHeroMenuStage {
     if (!this.isDragging) return;
     const dx = e.clientX - this.lastPointerX;
     this.lastPointerX = e.clientX;
-    this.yawOffset = THREE.MathUtils.clamp(this.yawOffset + dx * 0.008, -1.2, 1.2);
+    this.yawOffset = THREE.MathUtils.clamp(this.yawOffset + dx * 0.008, -1.25, 1.25);
   };
 
   private onPointerUp = (): void => {
@@ -260,15 +366,23 @@ export class DualHeroMenuStage {
     this.lastTs = now;
     this.elapsed += dt;
 
-    this.stageGroup.rotation.y += (this.yawOffset - this.stageGroup.rotation.y) * Math.min(1, dt * 6);
+    // Subtle idle breathing camera sway on Title screen
+    if (this.cameraPreset === 'title' && !this.isDragging) {
+      this.stageGroup.rotation.y = Math.sin(this.elapsed * 0.35) * 0.08;
+    } else {
+      this.stageGroup.rotation.y +=
+        (this.yawOffset - this.stageGroup.rotation.y) * Math.min(1, dt * 6);
+    }
+
     this.ringOuter.rotation.z = this.elapsed * 0.35;
     this.ringInner.rotation.z = -this.elapsed * 0.55;
     this.dustPoints.rotation.y = this.elapsed * 0.08;
+    this.backdropHandle?.update(this.elapsed);
 
     this.primaryRig?.update(dt, this.elapsed, false, 0);
     this.secondaryRig?.update(dt, this.elapsed + 1.1, false, 0);
 
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(dt);
   };
 
   public dispose(): void {
@@ -282,6 +396,9 @@ export class DualHeroMenuStage {
     window.removeEventListener('pointerup', this.onPointerUp);
     this.primaryRig?.dispose();
     this.secondaryRig?.dispose();
+    this.backdropHandle?.dispose();
+    this.currentEnvTex?.dispose();
+    this.post.dispose();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {
       this.container.removeChild(dom);

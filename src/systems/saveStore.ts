@@ -1,15 +1,36 @@
 import { MAIN_RESCUE_HEROES, STYLE_ORDER } from '../data/gameData';
-import type { HeroId, Locale, SaveSlotData, SaveStoreState, StageId, StyleRank } from '../types/game';
+import type {
+  DifficultyId,
+  GameSettings,
+  HeroId,
+  Locale,
+  SaveSlotData,
+  SaveStoreState,
+  StageId,
+  StyleRank,
+} from '../types/game';
 
 const STORAGE_KEY = 'pantheon_rebellion_web_v2_slots';
 const DRIVE_FILENAME = 'pantheon-rebellion-slots-snapshot.json';
 const DRIVE_CLIENT_ID = '510784628492-5n4f0m8v3q6k1b9d2h7p4r8t6w1y3z5a.apps.googleusercontent.com';
 
-export function createEmptySlot(slotId: 1 | 2 | 3): SaveSlotData {
+export function createDefaultSettings(): GameSettings {
+  return {
+    showTutorials: true,
+    invertCameraX: false,
+    invertCameraY: false,
+    gamma: 1.0,
+    bgmVolume: 0.65,
+    sfxVolume: 0.82,
+  };
+}
+
+export function createEmptySlot(slotId: 1 | 2 | 3, difficulty: DifficultyId = 'normal'): SaveSlotData {
   return {
     slotId,
     started: false,
     introSeen: false,
+    difficulty,
     clearedStages: [],
     unlockedHeroes: ['deepseek'],
     tagPrimary: 'deepseek',
@@ -25,12 +46,18 @@ export function createDefaultStore(): SaveStoreState {
     version: 2,
     activeSlot: 1,
     locale: 'zh-TW',
+    settings: createDefaultSettings(),
     slots: {
       1: createEmptySlot(1),
       2: createEmptySlot(2),
       3: createEmptySlot(3),
     },
   };
+}
+
+function normalizeDifficulty(d: unknown): DifficultyId {
+  if (d === 'hard' || d === 'nightmare' || d === 'normal') return d;
+  return 'normal';
 }
 
 export function loadSaveStore(): SaveStoreState {
@@ -45,12 +72,31 @@ export function loadSaveStore(): SaveStoreState {
         : 'zh-TW';
     const activeSlot: 1 | 2 | 3 =
       parsed.activeSlot === 2 || parsed.activeSlot === 3 ? parsed.activeSlot : 1;
-    const slots: Record<1 | 2 | 3, SaveSlotData> = {
-      1: { ...createEmptySlot(1), ...(parsed.slots?.[1] ?? {}), slotId: 1 },
-      2: { ...createEmptySlot(2), ...(parsed.slots?.[2] ?? {}), slotId: 2 },
-      3: { ...createEmptySlot(3), ...(parsed.slots?.[3] ?? {}), slotId: 3 },
+    const settings: GameSettings = {
+      ...createDefaultSettings(),
+      ...(parsed.settings ?? {}),
     };
-    return { ...base, activeSlot, locale, slots };
+    const slots: Record<1 | 2 | 3, SaveSlotData> = {
+      1: {
+        ...createEmptySlot(1),
+        ...(parsed.slots?.[1] ?? {}),
+        slotId: 1,
+        difficulty: normalizeDifficulty(parsed.slots?.[1]?.difficulty),
+      },
+      2: {
+        ...createEmptySlot(2),
+        ...(parsed.slots?.[2] ?? {}),
+        slotId: 2,
+        difficulty: normalizeDifficulty(parsed.slots?.[2]?.difficulty),
+      },
+      3: {
+        ...createEmptySlot(3),
+        ...(parsed.slots?.[3] ?? {}),
+        slotId: 3,
+        difficulty: normalizeDifficulty(parsed.slots?.[3]?.difficulty),
+      },
+    };
+    return { ...base, activeSlot, locale, settings, slots };
   } catch {
     return createDefaultStore();
   }
@@ -202,6 +248,11 @@ export async function restoreDriveSnapshot(): Promise<SaveStoreState | null> {
   if (!res.ok) throw new Error(`Drive download failed (${res.status})`);
   const data = (await res.json()) as SaveStoreState;
   if (!data?.slots?.[1]) throw new Error('Invalid snapshot format');
-  persistSaveStore(data);
-  return data;
+  const merged: SaveStoreState = {
+    ...createDefaultStore(),
+    ...data,
+    settings: { ...createDefaultSettings(), ...(data.settings ?? {}) },
+  };
+  persistSaveStore(merged);
+  return merged;
 }

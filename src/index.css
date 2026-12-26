@@ -1,6 +1,6 @@
 :root {
-  --bg-void: #080612;
-  --bg-glass: rgba(12, 10, 26, 0.78);
+  --bg-void: #070611;
+  --bg-glass: rgba(11, 10, 24, 0.8);
   --border-silver: rgba(148, 163, 184, 0.36);
   --crimson: #e11d48;
   --cyan: #38bdf8;
@@ -27,13 +27,13 @@ body,
   user-select: none;
 }
 
-/* ==================== BUTTONS ==================== */
+/* ==================== BUTTONS & CONTROLS ==================== */
 .reb-btn {
   padding: 10px 18px;
   border-radius: 10px;
   border: 1.5px solid var(--border-silver);
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13.5px;
   color: #fff;
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
@@ -62,20 +62,21 @@ body,
 }
 
 .reb-btn-ghost {
-  background: rgba(20, 18, 38, 0.8);
-  border-color: rgba(148, 163, 184, 0.35);
+  background: rgba(18, 16, 36, 0.84);
+  border-color: rgba(148, 163, 184, 0.38);
   color: #e2e8f0;
 }
 
 .reb-mini-btn {
   padding: 5px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 13, 30, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(15, 13, 30, 0.84);
   color: #e2e8f0;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .reb-mini-btn.cyan {
@@ -88,7 +89,7 @@ body,
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
-  background: rgba(15, 13, 30, 0.82);
+  background: rgba(12, 11, 26, 0.85);
   border: 1px solid var(--border-silver);
 }
 
@@ -108,82 +109,242 @@ body,
   color: #081222;
 }
 
-/* ==================== TITLE SCREEN ==================== */
+/* ==================== DMC5 VERTICAL NAV ==================== */
+.dmc-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: #7dd3fc;
+  margin-bottom: 4px;
+}
+
+.dmc-vertical-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, 100%);
+}
+
+.dmc-nav-item {
+  position: relative;
+  text-align: left;
+  padding: 15px 22px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-left: 4px solid rgba(148, 163, 184, 0.55);
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(16, 14, 34, 0.9), rgba(16, 14, 34, 0.5));
+  color: #f1f5f9;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dmc-nav-item:hover {
+  transform: translateX(8px);
+  border-color: rgba(56, 189, 248, 0.72);
+  border-left-color: #38bdf8;
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.45), rgba(16, 14, 34, 0.65));
+  box-shadow: 0 6px 24px rgba(56, 189, 248, 0.24);
+}
+
+.dmc-nav-item.primary {
+  border-color: rgba(244, 63, 94, 0.65);
+  border-left: 4px solid #f43f5e;
+  background: linear-gradient(90deg, rgba(190, 18, 60, 0.62), rgba(20, 12, 34, 0.74));
+  box-shadow: 0 8px 28px rgba(225, 29, 72, 0.34);
+}
+
+.dmc-nav-item.primary:hover {
+  border-color: #fda4af;
+  border-left-color: #fde047;
+  background: linear-gradient(90deg, rgba(225, 29, 72, 0.85), rgba(30, 14, 42, 0.75));
+  box-shadow: 0 10px 32px rgba(225, 29, 72, 0.52);
+}
+
+/* ==================== DMC5 HIERARCHICAL TITLE SCREEN ==================== */
 .rebellion-title-root {
   position: relative;
   width: 100%;
   height: 100dvh;
-  overflow-y: auto;
-  background:
-    radial-gradient(circle at 20% 15%, rgba(225, 29, 72, 0.22), transparent 45%),
-    radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.2), transparent 48%),
-    #070511;
+  overflow: hidden;
+  background: #070611;
 }
 
-.title-shell {
-  max-width: 1180px;
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: 24px 28px;
+.title-3d-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.title-scrim-overlay {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(95deg, rgba(6, 5, 16, 0.88) 0%, rgba(6, 5, 16, 0.52) 44%, rgba(6, 5, 16, 0.14) 100%),
+    linear-gradient(180deg, rgba(6, 5, 16, 0.5) 0%, transparent 25%, rgba(6, 5, 16, 0.65) 100%);
+  pointer-events: none;
+}
+
+.dmc-title-layer {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 20px;
+  padding: 20px 32px 32px;
+  pointer-events: none;
 }
 
-.title-header {
+.dmc-title-topbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
+  pointer-events: auto;
 }
 
-.title-brand {
+.dmc-title-credit {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: rgba(203, 213, 225, 0.78);
+}
+
+.dmc-title-hero-column {
+  margin: auto 0;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  pointer-events: auto;
+}
+
+.dmc-logo-block {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
 .title-crest-mini {
-  width: 64px;
-  height: 64px;
+  width: 78px;
+  height: 78px;
   object-fit: contain;
-  filter: drop-shadow(0 0 14px rgba(168, 85, 247, 0.55));
+  filter: drop-shadow(0 0 18px rgba(168, 85, 247, 0.65));
 }
 
-.title-main {
+.dmc-logo-main {
   margin: 0;
-  font-size: 32px;
-  letter-spacing: 0.08em;
-  background: linear-gradient(90deg, #fda4af, #f43f5e, #38bdf8);
+  font-size: clamp(34px, 4.4vw, 54px);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1.05;
+  background: linear-gradient(90deg, #fff1f2, #fb7185 45%, #38bdf8);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  filter: drop-shadow(0 4px 18px rgba(225, 29, 72, 0.4));
 }
 
-.title-sub {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: #7dd3fc;
-  font-weight: 600;
+.dmc-logo-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: #bae6fd;
+  font-weight: 700;
+  letter-spacing: 0.08em;
 }
 
-.title-slots-panel {
-  flex: 1;
+/* Layer 2: Difficulty + 3 Save Slots + Drive Snapshot Drawer */
+.dmc-start-drawer {
+  margin: auto;
+  width: min(1080px, 100%);
+  max-height: calc(100dvh - 104px);
+  overflow-y: auto;
+  padding: 22px 26px;
+  border-radius: 16px;
+  background: rgba(9, 8, 22, 0.88);
+  border: 1.5px solid rgba(244, 63, 94, 0.55);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 14px;
-  padding: 20px;
-  border-radius: 16px;
-  background: var(--bg-glass);
-  border: 1.5px solid rgba(225, 29, 72, 0.5);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  gap: 16px;
+  pointer-events: auto;
+}
+
+.dmc-start-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dmc-start-drawer-head h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+}
+
+.difficulty-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.difficulty-card {
+  text-align: left;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: rgba(18, 16, 38, 0.88);
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.difficulty-card:hover {
+  transform: translateY(-2px);
+}
+
+.difficulty-card.selected {
+  background: rgba(24, 20, 50, 0.94);
+}
+
+.diff-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+}
+
+.diff-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.difficulty-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cbd5e1;
 }
 
 .slots-hint {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   color: #fde68a;
 }
@@ -191,16 +352,16 @@ body,
 .slots-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 .slot-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
-  min-height: 220px;
-  padding: 18px;
+  gap: 14px;
+  min-height: 185px;
+  padding: 16px;
   border-radius: 14px;
   background: rgba(18, 15, 38, 0.85);
   border: 1.5px solid rgba(148, 163, 184, 0.28);
@@ -208,14 +369,14 @@ body,
 
 .slot-card.selected {
   border-color: var(--cyan);
-  box-shadow: 0 0 24px rgba(56, 189, 248, 0.22);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.22);
 }
 
 .slot-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 17px;
+  font-size: 16px;
   color: #7dd3fc;
 }
 
@@ -230,11 +391,11 @@ body,
 }
 
 .slot-card-body {
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--text-sub);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .slot-orbs {
@@ -244,13 +405,13 @@ body,
 
 .slot-empty {
   color: #94a3b8;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .slot-card-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .title-drive-bar {
@@ -259,28 +420,279 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
-  border-radius: 14px;
-  background: rgba(12, 16, 36, 0.85);
-  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(12, 16, 36, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.45);
 }
 
 .drive-bar-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #cbd5e1;
 }
 
 .drive-bar-text strong {
-  font-size: 14px;
+  font-size: 13.5px;
   color: #7dd3fc;
 }
 
 .drive-bar-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
+}
+
+/* ==================== OPTIONS MODAL & DMC5 PAUSE OVERLAY ==================== */
+.dmc-modal-backdrop,
+.dmc-pause-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(6, 5, 16, 0.82);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+}
+
+.dmc-pause-backdrop {
+  z-index: 30;
+}
+
+.dmc-options-shell {
+  width: min(940px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  padding: 22px 26px;
+  border-radius: 16px;
+  background: rgba(12, 11, 28, 0.96);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dmc-options-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  padding-bottom: 12px;
+}
+
+.dmc-options-header h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+}
+
+.dmc-options-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 20px;
+}
+
+.dmc-options-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dmc-options-col.controls-card {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(18, 16, 38, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.dmc-sub-heading {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #7dd3fc;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  padding-bottom: 6px;
+}
+
+.dmc-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(20, 18, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.dmc-toggle-btn {
+  min-width: 78px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.9);
+  color: #94a3b8;
+  font-weight: 900;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dmc-toggle-btn.on {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.25);
+  color: #bae6fd;
+}
+
+.dmc-opt-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(20, 18, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dmc-opt-slider-head {
+  display: flex;
+  justify-content: space-between;
+  color: #e2e8f0;
+}
+
+.dmc-opt-slider input[type='range'] {
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.dmc-controls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dmc-control-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+
+.dmc-kbd {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* DMC5 Pause Layout */
+.dmc-pause-shell {
+  width: min(920px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 0.95fr 1.05fr;
+  gap: 28px;
+  padding: 28px 32px;
+  border-radius: 16px;
+  background: linear-gradient(125deg, rgba(14, 11, 28, 0.95), rgba(8, 12, 26, 0.9));
+  border: 1.5px solid rgba(244, 63, 94, 0.55);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78);
+}
+
+.dmc-pause-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dmc-pause-kicker {
+  font-size: 12px;
+  font-weight: 800;
+  color: #7dd3fc;
+  letter-spacing: 0.12em;
+}
+
+.dmc-pause-title {
+  margin: 0 0 8px;
+  font-size: 32px;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  color: #fff;
+  text-shadow: 0 0 20px rgba(244, 63, 94, 0.65);
+}
+
+.dmc-pause-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dmc-pause-meta-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(20, 18, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.dmc-pause-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #38bdf8;
+}
+
+.dmc-pause-meta-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+
+.dmc-pause-meta-info span {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.dmc-diff-pill,
+.menu-diff-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #38bdf8;
+  background: rgba(15, 23, 42, 0.82);
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.dmc-pause-controls-box {
+  padding: 15px 16px;
+  border-radius: 12px;
+  background: rgba(16, 15, 34, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 /* ==================== 3D STAGE & DMC5 CRYSTAL HUD ==================== */
@@ -425,7 +837,7 @@ body,
   }
 }
 
-/* Top-Left: DMC5 Crest Orb + Silver Sword HP Frame */
+/* Top-Left: DMC5 Crest Orb + PIXEL-LOCKED Silver Sword HP/Energy Frame (1024x192 aspect ratio!) */
 .dmc-top-left {
   position: absolute;
   top: 14px;
@@ -444,26 +856,30 @@ body,
   width: 68px;
   height: 68px;
   object-fit: contain;
-  z-index: 2;
-  margin-right: -18px;
+  z-index: 3;
+  margin-right: -34px;
   filter: drop-shadow(0 4px 12px rgba(139, 92, 246, 0.6));
 }
 
 .dmc-sword-bar-box {
   position: relative;
-  width: 340px;
-  height: 62px;
+  width: 384px;
+  height: 72px;
+  aspect-ratio: 1024 / 192;
+  overflow: hidden;
 }
 
+/* Exact measured transparent cavity of hud_hp_bar_frame.png: x=[21.97%, 78.81%], y=[39.58%, 58.33%] */
 .dmc-hp-track {
   position: absolute;
-  left: 24px;
-  top: 21px;
-  width: 245px;
-  height: 15px;
-  background: rgba(15, 12, 28, 0.82);
+  left: 22.8%;
+  top: 40.4%;
+  width: 55.2%;
+  height: 17.4%;
+  z-index: 1;
+  background: rgba(12, 10, 24, 0.86);
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 1px;
 }
 
 .dmc-hp-fill {
@@ -472,15 +888,17 @@ body,
   transition: width 0.14s ease;
 }
 
+/* Exact measured lower energy cavity of hud_hp_bar_frame.png: x=[26.76%, 56.25%], y=[67.71%, 76.04%] */
 .dmc-en-track {
   position: absolute;
-  left: 34px;
-  top: 41px;
-  width: 158px;
-  height: 9px;
-  background: rgba(15, 12, 28, 0.82);
+  left: 27.3%;
+  top: 68.1%;
+  width: 28.4%;
+  height: 7.8%;
+  z-index: 1;
+  background: rgba(12, 10, 24, 0.86);
   overflow: hidden;
-  border-radius: 2px;
+  clip-path: polygon(4% 0%, 100% 0%, 96% 100%, 0% 100%);
 }
 
 .dmc-en-fill {
@@ -492,20 +910,22 @@ body,
 .dmc-hp-frame-img {
   position: absolute;
   inset: 0;
+  z-index: 2;
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  object-fit: contain;
   pointer-events: none;
 }
 
 .dmc-vitals-text {
   position: absolute;
-  left: 28px;
-  top: 2px;
-  width: 240px;
+  left: 22.8%;
+  top: 12%;
+  width: 55.2%;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   color: #f8fafc;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
@@ -598,8 +1018,8 @@ body,
 
 .dmc-style-emblem-wrap {
   position: relative;
-  width: 112px;
-  height: 112px;
+  width: 110px;
+  height: 110px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -690,21 +1110,7 @@ body,
   text-shadow: 0 0 22px rgba(244, 63, 94, 0.8);
 }
 
-/* Bottom Controls & DMC5 Skill Rings + Portraits */
-.dmc-controls-strip {
-  position: absolute;
-  bottom: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(10, 10, 24, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  font-size: 11.5px;
-  color: #cbd5e1;
-  white-space: nowrap;
-}
-
+/* Bottom-Right DMC5 Skill Rings + Portraits */
 .dmc-bottom-right {
   position: absolute;
   bottom: 16px;
@@ -901,7 +1307,7 @@ body,
   gap: 10px;
 }
 
-/* ==================== DUAL-HERO 3D CENTER MENU ==================== */
+/* ==================== DUAL-HERO 3D CENTER MENU (SAFE EDGE MARGINS!) ==================== */
 .dual-menu-overlay {
   position: absolute;
   inset: 0;
@@ -909,7 +1315,7 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 20px 20px;
+  padding: 16px 24px 20px;
   pointer-events: none;
 }
 
@@ -922,11 +1328,20 @@ body,
   pointer-events: auto;
 }
 
+.menu-brand {
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(9, 10, 24, 0.62);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
 .menu-brand h1 {
   margin: 0;
   font-size: 24px;
   letter-spacing: 0.08em;
   color: #f8fafc;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .menu-kicker {
@@ -957,24 +1372,26 @@ body,
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 320px 1fr 310px;
+  grid-template-columns: clamp(260px, 22vw, 315px) minmax(0, 1fr) clamp(260px, 22vw, 315px);
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   padding: 10px 0;
 }
 
 .menu-glass-panel {
   pointer-events: auto;
-  max-height: calc(100dvh - 175px);
+  max-height: calc(100dvh - 180px);
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   border-radius: 16px;
-  background: rgba(11, 10, 26, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  backdrop-filter: blur(10px);
+  background: rgba(11, 10, 26, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .panel-title {
@@ -996,10 +1413,11 @@ body,
 }
 
 .chapter-item {
+  width: 100%;
   text-align: left;
   padding: 9px 11px;
   border-radius: 10px;
-  background: rgba(20, 18, 42, 0.76);
+  background: rgba(20, 18, 42, 0.78);
   border: 1px solid rgba(148, 163, 184, 0.22);
   color: #f8fafc;
   cursor: pointer;
@@ -1023,10 +1441,19 @@ body,
   font-size: 12.5px;
 }
 
+.chapter-item-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chapter-item-sub {
   margin-top: 2px;
   font-size: 11px;
   color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ch-tag {
@@ -1035,6 +1462,7 @@ body,
   padding: 1px 6px;
   border-radius: 999px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ch-tag.clear {
@@ -1068,8 +1496,8 @@ body,
   gap: 12px;
   padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(10, 9, 24, 0.74);
-  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(10, 9, 24, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.48);
   font-size: 12.5px;
   font-weight: 800;
   color: #e0f2fe;
@@ -1088,7 +1516,7 @@ body,
   gap: 8px;
   padding: 6px 8px;
   border-radius: 10px;
-  background: rgba(20, 18, 42, 0.76);
+  background: rgba(20, 18, 42, 0.78);
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
@@ -1102,6 +1530,7 @@ body,
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
 }
 
 .squad-info {
@@ -1112,17 +1541,22 @@ body,
   font-size: 12px;
 }
 
+.squad-info strong,
 .squad-info span {
-  font-size: 10.5px;
-  color: #94a3b8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.squad-info span {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
 .squad-btns {
   display: flex;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .slot-pick-btn {
@@ -1241,13 +1675,23 @@ body,
 
 /* ==================== MOBILE RWD (390x844) ==================== */
 @media (max-width: 900px) {
-  .title-shell {
-    padding: 14px 12px;
+  .dmc-title-layer {
+    padding: 14px 16px 20px;
   }
-  .title-main {
-    font-size: 22px;
+  .dmc-logo-main {
+    font-size: 28px;
   }
-  .slots-grid {
+  .title-crest-mini {
+    width: 52px;
+    height: 52px;
+  }
+  .dmc-start-drawer {
+    padding: 14px;
+  }
+  .difficulty-grid,
+  .slots-grid,
+  .dmc-options-grid,
+  .dmc-pause-shell {
     grid-template-columns: 1fr;
   }
   .slot-card {
@@ -1255,33 +1699,20 @@ body,
     padding: 12px;
   }
   .dmc-sword-bar-box {
-    width: 220px;
-    height: 46px;
+    width: 240px;
+    height: 45px;
   }
   .dmc-crest-orb {
     width: 48px;
     height: 48px;
-    margin-right: -12px;
-  }
-  .dmc-hp-track {
-    left: 16px;
-    top: 15px;
-    width: 158px;
-    height: 11px;
-  }
-  .dmc-en-track {
-    left: 22px;
-    top: 30px;
-    width: 102px;
-    height: 7px;
+    margin-right: -22px;
   }
   .dmc-vitals-text {
-    left: 18px;
-    width: 156px;
-    font-size: 10px;
+    font-size: 9px;
+    top: 8%;
   }
   .dmc-zone-card {
-    max-width: 220px;
+    max-width: 230px;
     padding: 6px 9px;
   }
   .dmc-zone-objective {
@@ -1293,9 +1724,6 @@ body,
   }
   .dmc-style-letter {
     font-size: 28px;
-  }
-  .dmc-controls-strip {
-    display: none;
   }
   .mobile-joystick {
     display: flex;
@@ -1313,7 +1741,7 @@ body,
     height: 46px;
   }
   .dual-menu-overlay {
-    padding: 10px 10px 14px;
+    padding: 12px 12px 14px;
     overflow-y: auto;
   }
   .menu-mid-grid {
@@ -1326,7 +1754,7 @@ body,
     order: -1;
   }
   .menu-glass-panel {
-    max-height: 210px;
+    max-height: 215px;
   }
   .deploy-hero-btn {
     width: 100%;

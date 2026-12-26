@@ -2,6 +2,8 @@ export type Locale = 'zh-TW' | 'en' | 'ja';
 
 export type HeroId = 'deepseek' | 'gemini' | 'chatgpt' | 'claude' | 'grok' | 'muse';
 
+export type DifficultyId = 'normal' | 'hard' | 'nightmare';
+
 export type StageId =
   | 'plaza'
   | 'google_hq'
@@ -21,6 +23,26 @@ export interface LocalizedText {
   'zh-TW': string;
   en: string;
   ja: string;
+}
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: LocalizedText;
+  subtitle: LocalizedText;
+  badge: string;
+  accentHex: string;
+  enemyHpMul: number;
+  enemyAtkMul: number;
+  enemyCdMul: number;
+}
+
+export interface GameSettings {
+  showTutorials: boolean;
+  invertCameraX: boolean;
+  invertCameraY: boolean;
+  gamma: number;
+  bgmVolume: number;
+  sfxVolume: number;
 }
 
 export interface HeroDef {
@@ -58,6 +80,7 @@ export interface SaveSlotData {
   slotId: 1 | 2 | 3;
   started: boolean;
   introSeen: boolean;
+  difficulty: DifficultyId;
   clearedStages: StageId[];
   unlockedHeroes: HeroId[];
   tagPrimary: HeroId;
@@ -71,6 +94,7 @@ export interface SaveStoreState {
   version: 2;
   activeSlot: 1 | 2 | 3;
   locale: Locale;
+  settings: GameSettings;
   slots: Record<1 | 2 | 3, SaveSlotData>;
 }
 
@@ -85,9 +109,13 @@ export interface DamagePopup {
 
 export interface CombatHudSnapshot {
   stageId: StageId;
+  difficulty: DifficultyId;
   phase: StagePhase;
+  paused: boolean;
   cutsceneBeat: number;
   zone: 1 | 2 | 3;
+  waveIndex: number;
+  waveTotal: number;
   zoneCleared: boolean;
   gateOpen: boolean;
   activeHero: HeroId;
@@ -109,6 +137,7 @@ export interface CombatHudSnapshot {
   playerPos: { x: number; y: number; z: number };
   playerFacingDeg: number;
   activeAnim: string;
+  isAirborne: boolean;
   fps: number;
   drawCalls: number;
 }

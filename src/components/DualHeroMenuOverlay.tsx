@@ -1,5 +1,5 @@
 import React from 'react';
-import { HERO_LIST, pickText, STAGES, UI_TEXT } from '../data/gameData';
+import { getDifficultyDef, HERO_LIST, pickText, STAGES, UI_TEXT } from '../data/gameData';
 import { countMainRescued, isStageUnlocked } from '../systems/saveStore';
 import type { HeroId, Locale, SaveSlotData, StageId } from '../types/game';
 
@@ -16,6 +16,7 @@ interface DualHeroMenuOverlayProps {
   onSwitchSlot: (slotId: 1 | 2 | 3) => void;
   onUploadDrive: () => void;
   onRestoreDrive: () => void;
+  onOpenOptions: () => void;
   onDeploy: () => void;
   onReplayIntro: () => void;
   onBackTitle: () => void;
@@ -34,12 +35,14 @@ export const DualHeroMenuOverlay: React.FC<DualHeroMenuOverlayProps> = ({
   onSwitchSlot,
   onUploadDrive,
   onRestoreDrive,
+  onOpenOptions,
   onDeploy,
   onReplayIntro,
   onBackTitle,
 }) => {
   const rescuedCount = countMainRescued(slotData);
   const canDeploy = isStageUnlocked(slotData, selectedStage);
+  const diffDef = getDifficultyDef(slotData.difficulty);
 
   return (
     <div className="dual-menu-overlay" data-testid="dual-hero-menu">
@@ -50,6 +53,12 @@ export const DualHeroMenuOverlay: React.FC<DualHeroMenuOverlayProps> = ({
           <h1>{pickText(UI_TEXT.gameTitle, locale)}</h1>
         </div>
         <div className="menu-top-actions">
+          <span
+            className="menu-diff-badge"
+            style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}
+          >
+            {pickText(diffDef.name, locale)}
+          </span>
           <span className="menu-orbs-pill">◆ {slotData.redOrbs}</span>
           <div className="locale-group">
             {(['zh-TW', 'en', 'ja'] as Locale[]).map((loc) => (
@@ -63,6 +72,14 @@ export const DualHeroMenuOverlay: React.FC<DualHeroMenuOverlayProps> = ({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="reb-mini-btn cyan"
+            onClick={onOpenOptions}
+            data-testid="menu-options-btn"
+          >
+            ⚙ OPTIONS
+          </button>
           <button type="button" className="reb-mini-btn" onClick={onReplayIntro}>
             {pickText(UI_TEXT.replayIntro, locale)}
           </button>
@@ -121,10 +138,12 @@ export const DualHeroMenuOverlay: React.FC<DualHeroMenuOverlayProps> = ({
           )}
         </aside>
 
-        {/* CENTER OPEN VIEWPORT (Dual 3D Heroes Standing Side-by-Side!) */}
+        {/* CENTER OPEN VIEWPORT (Dual 3D Heroes Standing Side-by-Side in Front of 3D Chapter Landmark!) */}
         <div className="menu-center-spacer" aria-hidden="true">
           <div className="hero-stage-nameplate">
-            <span>1P · {pickText(HERO_LIST.find((h) => h.id === slotData.tagPrimary)!.name, locale)}</span>
+            <span>
+              1P · {pickText(HERO_LIST.find((h) => h.id === slotData.tagPrimary)!.name, locale)}
+            </span>
             {slotData.tagSecondary && (
               <span>
                 2P · {pickText(HERO_LIST.find((h) => h.id === slotData.tagSecondary)!.name, locale)}
@@ -184,7 +203,7 @@ export const DualHeroMenuOverlay: React.FC<DualHeroMenuOverlayProps> = ({
 
           <div className="panel-divider" />
 
-          {/* 3-Slot Local Save Quick Switcher (Never overwrites Drive!) */}
+          {/* 3-Slot Local Save Quick Switcher */}
           <div className="slot-switch-row">
             {([1, 2, 3] as const).map((sn) => (
               <button

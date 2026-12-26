@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { HEROES } from '../data/gameData';
 import type { HeroId } from '../types/game';
+import { upgradeMaterialVisuals } from './visualPipeline';
 
 export type HeroAnimName = 'Idle' | 'Run' | 'Dash' | 'Attack_Slash_1' | 'Attack_Slash_2';
 
@@ -12,7 +13,7 @@ export interface HeroModelHandle {
   modelRoot: THREE.Group;
   mixer: THREE.AnimationMixer | null;
   actions: Partial<Record<HeroAnimName, THREE.AnimationAction>>;
-  currentAnim: HeroAnimName;
+  readonly currentAnim: HeroAnimName;
   vrm: VRM | null;
   haloMesh: THREE.Object3D | null;
   playAnim: (name: HeroAnimName, loop?: boolean, speedScale?: number) => void;
@@ -23,7 +24,24 @@ export interface HeroModelHandle {
 const gltfLoader = new GLTFLoader();
 gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
 
-function enhanceMaterials(root: THREE.Object3D, maxAniso: number): void {
+let wandTemplatePromise: Promise<THREE.Group | null> | null = null;
+
+function loadStarlightWandTemplate(): Promise<THREE.Group | null> {
+  if (!wandTemplatePromise) {
+    wandTemplatePromise = gltfLoader
+      .loadAsync('./assets/models/starlight_wand.glb')
+      .then((gltf) => gltf.scene)
+      .catch(() => null);
+  }
+  return wandTemplatePromise;
+}
+
+function enhanceHeroMaterials(
+  root: THREE.Object3D,
+  maxAniso: number,
+  rimColorHex: number,
+  isVrm = false,
+): void {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = true;
@@ -32,17 +50,55 @@ function enhanceMaterials(root: THREE.Object3D, maxAniso: number): void {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
-        const std = m as THREE.MeshStandardMaterial;
-        if (std.map) {
-          std.map.anisotropy = Math.min(8, maxAniso);
-          std.map.needsUpdate = true;
-        }
-        if (typeof std.roughness === 'number' && std.roughness > 0.85) {
-          std.roughness = 0.65;
+        if (!isVrm) {
+          const isMetal = /halo|blade|sword|armor|metal|crown|ring|wand/i.test(obj.name);
+          upgradeMaterialVisuals(m, {
+            surface: isMetal ? 'metal' : 'fabric',
+            repeat: isMetal ? 2 : 3,
+            normalScale: isMetal ? 0.42 : 0.28,
+            rimColorHex,
+            rimStrength: 0.46,
+            maxAniso,
+          });
+        } else {
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.map) {
+            std.map.anisotropy = Math.min(8, maxAniso);
+            std.map.needsUpdate = true;
+          }
         }
       }
     }
   });
+}
+
+function buildFallbackStarlightWand(): { wandGroup: THREE.Group; spinTarget: THREE.Object3D } {
+  const wandGroup = new THREE.Group();
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfde68a,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.28,
+    metalness: 0.88,
+    roughness: 0.18,
+  });
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: 0xf472b6,
+    emissive: 0xa855f7,
+    emissiveIntensity: 1.45,
+    metalness: 0.35,
+    roughness: 0.12,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.96, 10), goldMat);
+  shaft.position.y = 0.08;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 8, 20), goldMat);
+  collar.position.y = 0.56;
+  collar.rotation.x = Math.PI / 2;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 8, 24), goldMat);
+  ring.position.y = 0.68;
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), crystalMat);
+  star.position.y = 0.68;
+  wandGroup.add(shaft, collar, ring, star);
+  return { wandGroup, spinTarget: star };
 }
 
 function buildStylizedHeroMesh(heroId: HeroId): {
@@ -57,12 +113,12 @@ function buildStylizedHeroMesh(heroId: HeroId): {
     color: def.accentNum,
     emissive: def.accentNum,
     emissiveIntensity: 0.35,
-    roughness: 0.25,
+    roughness: 0.28,
     metalness: 0.45,
   });
   const ivoryMat = new THREE.MeshStandardMaterial({
     color: heroId === 'grok' ? 0x181326 : 0xf3f0fa,
-    roughness: 0.32,
+    roughness: 0.34,
     metalness: 0.22,
   });
   const skinMat = new THREE.MeshStandardMaterial({
@@ -71,7 +127,6 @@ function buildStylizedHeroMesh(heroId: HeroId): {
     metalness: 0.05,
   });
 
-  // Dress / Torso silhouette
   const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 16), ivoryMat);
   skirt.position.y = 0.52;
   group.add(skirt);
@@ -80,7 +135,6 @@ function buildStylizedHeroMesh(heroId: HeroId): {
   torso.position.y = 1.05;
   group.add(torso);
 
-  // Head + Hair crest
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14), skinMat);
   head.position.y = 1.44;
   group.add(head);
@@ -92,10 +146,8 @@ function buildStylizedHeroMesh(heroId: HeroId): {
   hair.position.set(0, 1.47, -0.02);
   group.add(hair);
 
-  // Distinctive silhouette per heroine
   let halo: THREE.Object3D | null = null;
   if (heroId === 'chatgpt') {
-    // Pure white dragon wings (no claws, no clouds!)
     const wingMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       emissive: 0x93c5fd,
@@ -110,13 +162,11 @@ function buildStylizedHeroMesh(heroId: HeroId): {
       group.add(wing);
     }
   } else if (heroId === 'claude') {
-    // Gold-laced saintess veil & floating starburst
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.03, 8, 24), accentMat);
     ring.position.set(0, 1.48, -0.22);
     group.add(ring);
     halo = ring;
   } else if (heroId === 'grok') {
-    // Twin golden-blonde tails
     const blondeMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.35 });
     for (const side of [-1, 1]) {
       const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 10), blondeMat);
@@ -125,28 +175,27 @@ function buildStylizedHeroMesh(heroId: HeroId): {
       group.add(tail);
     }
   } else {
-    // Muse astral ring
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.028, 8, 28), accentMat);
     ring.position.set(0, 1.32, -0.28);
     group.add(ring);
     halo = ring;
   }
 
-  // Weapon pivot
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0.34, 1.05, 0.14);
+  weaponPivot.position.set(0.36, 0.96, 0.12);
   const blade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 1.05, 0.12),
+    new THREE.BoxGeometry(0.07, 1.02, 0.11),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: def.accentNum,
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 1.25,
       roughness: 0.15,
       metalness: 0.85,
     }),
   );
-  blade.position.y = 0.42;
-  blade.rotation.x = 0.45;
+  blade.name = 'HeroBlade';
+  blade.position.y = 0.38;
+  blade.rotation.x = 0.35;
   weaponPivot.add(blade);
   group.add(weaponPivot);
 
@@ -163,22 +212,19 @@ export async function loadHeroModel(
 
   const def = HEROES[heroId];
 
-  // 1. Real Blender 5.3 DeepSeek GLB (5 animations + rotating thunder halo!)
+  // 1. Real Blender 5.3 DeepSeek GLB (5 animations + rotating thunder halo + crisp Idle/Run transitions!)
   if (def.modelType === 'deepseek_glb') {
     try {
       const gltf = await gltfLoader.loadAsync('./assets/models/deepseek.glb');
       const scene = gltf.scene;
-      // Align Blender GLB (+Y up, faces -Z in export -> rotate 180° so local +Z is forward!)
       const box = new THREE.Box3().setFromObject(scene);
       const height = Math.max(0.1, box.max.y - box.min.y);
       const targetHeight = 1.66;
       const scale = targetHeight / height;
       scene.scale.setScalar(scale);
       scene.position.y = -box.min.y * scale;
-      // deepseek.glb already faces +Z in its native export, matching Math.atan2(moveX, moveZ)
-      // and facing the Menu showcase camera directly!
       scene.rotation.y = 0;
-      enhanceMaterials(scene, maxAniso);
+      enhanceHeroMaterials(scene, maxAniso, def.accentNum, false);
       modelRoot.add(scene);
 
       let haloMesh: THREE.Object3D | null = null;
@@ -203,28 +249,46 @@ export async function loadHeroModel(
         }
       }
 
-      let currentAnim: HeroAnimName = 'Idle';
+      let activeAnimName: HeroAnimName = 'Idle';
       if (actions.Idle) {
+        actions.Idle.reset();
+        actions.Idle.enabled = true;
+        actions.Idle.setEffectiveWeight(1);
         actions.Idle.play();
       }
 
       const playAnim = (name: HeroAnimName, loop = true, speedScale = 1.0) => {
         const nextAction = actions[name] ?? actions.Idle;
         if (!nextAction) return;
-        const prevAction = actions[currentAnim];
+        if (activeAnimName === name && loop && nextAction.isRunning()) {
+          nextAction.timeScale = speedScale;
+          return;
+        }
+
+        const prevAction = actions[activeAnimName];
+
+        // Explicitly zero and stop all other actions so Run can NEVER bleed into Idle!
+        for (const [k, act] of Object.entries(actions)) {
+          if (!act || k === name) continue;
+          if (name === 'Idle' || k !== activeAnimName) {
+            act.setEffectiveWeight(0);
+            act.stop();
+          }
+        }
+
+        nextAction.reset();
+        nextAction.enabled = true;
         nextAction.timeScale = speedScale;
+        nextAction.setEffectiveWeight(1);
         nextAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
         nextAction.clampWhenFinished = !loop;
+        nextAction.play();
 
-        if (prevAction && prevAction !== nextAction) {
-          nextAction.reset();
-          nextAction.play();
-          prevAction.crossFadeTo(nextAction, 0.11, false);
-        } else if (!loop || !nextAction.isRunning()) {
-          nextAction.reset();
-          nextAction.play();
+        if (prevAction && prevAction !== nextAction && name !== 'Idle') {
+          prevAction.crossFadeTo(nextAction, 0.08, false);
         }
-        currentAnim = name;
+
+        activeAnimName = name;
       };
 
       return {
@@ -233,11 +297,21 @@ export async function loadHeroModel(
         modelRoot,
         mixer,
         actions,
-        currentAnim,
+        get currentAnim() {
+          return activeAnimName;
+        },
         vrm: null,
         haloMesh,
         playAnim,
-        update: (dt, elapsed, _isMoving, _atkProg) => {
+        update: (dt, elapsed, isMoving, _atkProg) => {
+          // Safety invariant: whenever idle and not moving, guarantee Run weight decays to 0
+          if (!isMoving && activeAnimName === 'Idle' && actions.Run) {
+            const rw = actions.Run.getEffectiveWeight();
+            if (rw > 0.001) {
+              actions.Run.setEffectiveWeight(Math.max(0, rw - dt * 10));
+              if (actions.Run.getEffectiveWeight() <= 0.001) actions.Run.stop();
+            }
+          }
           mixer.update(dt);
           if (haloMesh) {
             haloMesh.rotation.z = elapsed * 1.15;
@@ -252,53 +326,55 @@ export async function loadHeroModel(
     }
   }
 
-  // 2. Real MToon VRM 4.1 Gemini (6.38-head-tall!)
+  // 2. Real MToon VRM 4.1 Gemini + External starlight_wand.glb held gracefully at her right side!
   if (def.modelType === 'gemini_vrm') {
     try {
-      const gltf = await gltfLoader.loadAsync('./assets/models/gemini_vtuber.vrm');
+      const [gltf, wandTemplate] = await Promise.all([
+        gltfLoader.loadAsync('./assets/models/gemini_vtuber.vrm'),
+        loadStarlightWandTemplate(),
+      ]);
       const vrm = gltf.userData.vrm as VRM | undefined;
       if (vrm) {
         VRMUtils.removeUnnecessaryVertices(vrm.scene);
         VRMUtils.combineSkeletons(vrm.scene);
-        // VRM 0.x faces -Z -> rotateVRM0 aligns to +Z forward!
         VRMUtils.rotateVRM0(vrm);
 
         const box = new THREE.Box3().setFromObject(vrm.scene);
         const height = Math.max(0.1, box.max.y - box.min.y);
-        const scale = 1.56 / height; // Compact petite stature for Gemini
+        const scale = 1.56 / height;
         vrm.scene.scale.setScalar(scale);
         vrm.scene.position.y = -box.min.y * scale;
-        enhanceMaterials(vrm.scene, maxAniso);
+        enhanceHeroMaterials(vrm.scene, maxAniso, def.accentNum, true);
 
-        // Relax arms naturally downward from T-pose in @pixiv/three-vrm normalized space!
+        // Relax arms naturally downward from T-pose in @pixiv/three-vrm normalized space
         const lArm = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
         const rArm = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
         const lFore = vrm.humanoid?.getNormalizedBoneNode('leftLowerArm');
         const rFore = vrm.humanoid?.getNormalizedBoneNode('rightLowerArm');
         if (lArm) lArm.rotation.z = -1.16;
-        if (rArm) rArm.rotation.z = 1.16;
+        if (rArm) rArm.rotation.z = 1.12;
         if (lFore) lFore.rotation.z = -0.14;
-        if (rFore) rFore.rotation.z = 0.14;
+        if (rFore) rFore.rotation.z = 0.18;
 
-        // Starlight Wand in right hand
+        // Side-held Starlight Wand pivot (grip origin at (0,0,0), extends +Y 1.121m — nestled right in her right hand, NEVER crossing face!)
         const wandPivot = new THREE.Group();
-        wandPivot.position.set(0.32, 0.96, 0.24);
-        const shaft = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.022, 0.022, 0.95, 8),
-          new THREE.MeshStandardMaterial({ color: 0xfde68a, metalness: 0.85, roughness: 0.2 }),
-        );
-        shaft.position.y = 0.2;
-        shaft.rotation.x = 0.52;
-        const star = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.13, 0),
-          new THREE.MeshStandardMaterial({
-            color: 0xf472b6,
-            emissive: 0xa855f7,
-            emissiveIntensity: 1.4,
-          }),
-        );
-        star.position.set(0, 0.65, 0.24);
-        wandPivot.add(shaft, star);
+        wandPivot.position.set(0.28, 0.72, 0.12);
+        wandPivot.rotation.set(0.14, 0.06, -0.2);
+
+        let spinTarget: THREE.Object3D | null = null;
+        if (wandTemplate) {
+          const wandObj = wandTemplate.clone(true);
+          wandObj.scale.setScalar(0.92);
+          wandObj.position.set(0, -0.22, 0);
+          enhanceHeroMaterials(wandObj, maxAniso, def.accentNum, false);
+          wandPivot.add(wandObj);
+        } else {
+          const fb = buildFallbackStarlightWand();
+          enhanceHeroMaterials(fb.wandGroup, maxAniso, def.accentNum, false);
+          wandPivot.add(fb.wandGroup);
+          spinTarget = fb.spinTarget;
+        }
+
         modelRoot.add(vrm.scene, wandPivot);
 
         let cur: HeroAnimName = 'Idle';
@@ -308,9 +384,11 @@ export async function loadHeroModel(
           modelRoot,
           mixer: null,
           actions: {},
-          currentAnim: cur,
+          get currentAnim() {
+            return cur;
+          },
           vrm,
-          haloMesh: star,
+          haloMesh: spinTarget,
           playAnim: (name) => {
             cur = name;
           },
@@ -320,25 +398,25 @@ export async function loadHeroModel(
             const head = vrm.humanoid?.getNormalizedBoneNode('head');
             if (isMoving) {
               const stride = Math.sin(elapsed * 12);
-              modelRoot.position.y = Math.abs(stride) * 0.09;
-              if (spine) spine.rotation.x = 0.14;
-              if (lArm) lArm.rotation.x = stride * 0.55;
-              if (rArm) rArm.rotation.x = -stride * 0.55;
+              modelRoot.position.y = Math.abs(stride) * 0.085;
+              if (spine) spine.rotation.x = 0.12;
+              if (lArm) lArm.rotation.x = stride * 0.52;
+              if (rArm) rArm.rotation.x = -stride * 0.32;
             } else {
-              modelRoot.position.y = Math.sin(elapsed * 2.4) * 0.02;
-              if (spine) spine.rotation.x = Math.sin(elapsed * 2.2) * 0.03;
-              if (head) head.rotation.y = Math.sin(elapsed * 1.1) * 0.06;
+              modelRoot.position.y = Math.sin(elapsed * 2.4) * 0.018;
+              if (spine) spine.rotation.x = Math.sin(elapsed * 2.2) * 0.025;
+              if (head) head.rotation.y = Math.sin(elapsed * 1.1) * 0.055;
               if (lArm) lArm.rotation.x = 0;
               if (rArm) rArm.rotation.x = 0;
             }
             if (atkProg > 0) {
-              wandPivot.rotation.x = -Math.sin(atkProg * Math.PI) * 1.65;
-              wandPivot.rotation.y = Math.sin(atkProg * Math.PI) * 0.9;
+              wandPivot.rotation.x = 0.22 - Math.sin(atkProg * Math.PI) * 1.45;
+              wandPivot.rotation.y = 0.12 + Math.sin(atkProg * Math.PI) * 0.72;
             } else {
-              wandPivot.rotation.x = Math.sin(elapsed * 3) * 0.08;
-              wandPivot.rotation.y = 0;
+              wandPivot.rotation.x = 0.22 + Math.sin(elapsed * 2.6) * 0.05;
+              wandPivot.rotation.y = 0.12;
             }
-            star.rotation.y = elapsed * 2.5;
+            if (spinTarget) spinTarget.rotation.y = elapsed * 2.4;
           },
           dispose: () => {
             VRMUtils.deepDispose(vrm.scene);
@@ -352,7 +430,7 @@ export async function loadHeroModel(
 
   // 3. High-polish stylized 3D heroine
   const { group, weaponPivot, halo } = buildStylizedHeroMesh(heroId);
-  enhanceMaterials(group, maxAniso);
+  enhanceHeroMaterials(group, maxAniso, def.accentNum, false);
   modelRoot.add(group);
   let curAnim: HeroAnimName = 'Idle';
   return {
@@ -361,7 +439,9 @@ export async function loadHeroModel(
     modelRoot,
     mixer: null,
     actions: {},
-    currentAnim: curAnim,
+    get currentAnim() {
+      return curAnim;
+    },
     vrm: null,
     haloMesh: halo,
     playAnim: (name) => {
@@ -369,14 +449,14 @@ export async function loadHeroModel(
     },
     update: (_dt, elapsed, isMoving, atkProg) => {
       modelRoot.position.y = isMoving
-        ? Math.abs(Math.sin(elapsed * 12)) * 0.11
-        : Math.sin(elapsed * 2.6) * 0.035;
+        ? Math.abs(Math.sin(elapsed * 12)) * 0.1
+        : Math.sin(elapsed * 2.6) * 0.03;
       if (halo) halo.rotation.z = elapsed * 1.2;
       if (atkProg > 0) {
-        weaponPivot.rotation.x = -Math.sin(atkProg * Math.PI) * 1.75;
-        weaponPivot.rotation.z = Math.sin(atkProg * Math.PI) * 0.85;
+        weaponPivot.rotation.x = -Math.sin(atkProg * Math.PI) * 1.65;
+        weaponPivot.rotation.z = Math.sin(atkProg * Math.PI) * 0.8;
       } else {
-        weaponPivot.rotation.x = Math.sin(elapsed * 2.5) * 0.07;
+        weaponPivot.rotation.x = Math.sin(elapsed * 2.5) * 0.06;
         weaponPivot.rotation.z = 0;
       }
     },

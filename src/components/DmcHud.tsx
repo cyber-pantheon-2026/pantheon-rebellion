@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import {
+  CONTROL_GUIDE_ROWS,
   CUTSCENE_BEATS,
+  getDifficultyDef,
   getStageDef,
   HEROES,
   pickText,
@@ -13,12 +15,17 @@ import type { CombatHudSnapshot, DamagePopup, Locale } from '../types/game';
 interface DmcHudProps {
   hud: CombatHudSnapshot;
   locale: Locale;
+  showTutorials: boolean;
   popups: DamagePopup[];
   hasMenuUnlocked: boolean;
   onAdvanceCutscene: () => void;
   onSkipCutscene: () => void;
   onAction: (kind: 'light' | 'heavy' | 'jump' | 'dash' | 'tag') => void;
   onMobileMove: (x: number, y: number) => void;
+  onTogglePause: () => void;
+  onResume: () => void;
+  onCheckpoint: () => void;
+  onOpenOptions: () => void;
   onEnterMenu: () => void;
   onRetry: () => void;
   onBackTitle: () => void;
@@ -27,17 +34,23 @@ interface DmcHudProps {
 export const DmcHud: React.FC<DmcHudProps> = ({
   hud,
   locale,
+  showTutorials,
   popups,
   hasMenuUnlocked,
   onAdvanceCutscene,
   onSkipCutscene,
   onAction,
   onMobileMove,
+  onTogglePause,
+  onResume,
+  onCheckpoint,
+  onOpenOptions,
   onEnterMenu,
   onRetry,
   onBackTitle,
 }) => {
   const stageDef = getStageDef(hud.stageId);
+  const diffDef = getDifficultyDef(hud.difficulty);
   const activeHero = HEROES[hud.activeHero];
   const partnerHero = hud.partnerHero ? HEROES[hud.partnerHero] : null;
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
@@ -128,7 +141,7 @@ export const DmcHud: React.FC<DmcHudProps> = ({
         ))}
       </div>
 
-      {/* TOP LEFT: DMC5 Crystal Crest Orb + Silver Sword HP/MP Frame */}
+      {/* TOP LEFT: DMC5 Crystal Crest Orb + Pixel-Locked Silver Sword HP/MP Frame */}
       <div className="dmc-top-left">
         <div className="dmc-vitals-wrap">
           <img
@@ -137,8 +150,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             alt=""
             draggable={false}
           />
-          <div className="dmc-sword-bar-box">
-            <div className="dmc-hp-track">
+          <div className="dmc-sword-bar-box" data-testid="hp-bar-container">
+            <div className="dmc-hp-track" data-testid="hp-bar-track">
               <div className="dmc-hp-fill" style={{ width: `${hpPct}%` }} />
             </div>
             <div className="dmc-en-track">
@@ -159,18 +172,18 @@ export const DmcHud: React.FC<DmcHudProps> = ({
           </div>
         </div>
 
-        {/* Multi-Zone Progress Pill + Dynamic Waypoint Objective */}
-        <div className="dmc-zone-card" data-testid="zone-indicator">
-          <div className="dmc-zone-head">
-            <span className="dmc-zone-badge">ZONE {hud.zone}/3</span>
-            <span className="dmc-zone-name">
-              {pickText(stageDef.zoneNames[hud.zone - 1], locale)}
-            </span>
+        {/* Multi-Zone Progress Pill + Dynamic Waypoint Objective (respects Show Tutorials) */}
+        {showTutorials && (
+          <div className="dmc-zone-card" data-testid="zone-indicator">
+            <div className="dmc-zone-head">
+              <span className="dmc-zone-badge">ZONE {hud.zone}/3</span>
+              <span className="dmc-zone-name">
+                {pickText(stageDef.zoneNames[hud.zone - 1], locale)}
+              </span>
+            </div>
+            <div className="dmc-zone-objective">{pickText(hud.objectiveHint, locale)}</div>
           </div>
-          <div className="dmc-zone-objective">
-            {pickText(hud.objectiveHint, locale)}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* TOP CENTER: Boss Health Bar (Zone 3 / Boss Intro) */}
@@ -194,7 +207,7 @@ export const DmcHud: React.FC<DmcHudProps> = ({
         </div>
       )}
 
-      {/* TOP RIGHT: DMC5 Crystal Style Rank Emblem + Quick Retreat */}
+      {/* TOP RIGHT: DMC5 Crystal Style Rank Emblem + Pause Button */}
       <div className="dmc-top-right">
         <div className="dmc-style-emblem-wrap" data-testid="style-rank-badge">
           <img
@@ -219,23 +232,13 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             <span>◆ {hud.orbsEarned}</span>
           </div>
           <div className="dmc-top-btns">
-            {hasMenuUnlocked && (
-              <button
-                type="button"
-                className="reb-mini-btn"
-                onClick={onEnterMenu}
-                data-testid="hud-menu-btn"
-              >
-                MENU
-              </button>
-            )}
             <button
               type="button"
-              className="reb-mini-btn"
-              onClick={onBackTitle}
-              data-testid="hud-title-btn"
+              className="reb-mini-btn cyan"
+              onClick={onTogglePause}
+              data-testid="hud-pause-btn"
             >
-              {pickText(UI_TEXT.backTitle, locale)}
+              ⏸ ESC
             </button>
           </div>
         </div>
@@ -279,10 +282,7 @@ export const DmcHud: React.FC<DmcHudProps> = ({
         />
       </div>
 
-      {/* BOTTOM CENTER: Compact Desktop Controls Bar */}
-      <div className="dmc-controls-strip">
-        {pickText(UI_TEXT.controlsLine, locale)}
-      </div>
+      {/* NOTE: Bottom-center controls guide strip removed per v2.1 DMC5 clean HUD spec! */}
 
       {/* BOTTOM RIGHT: DMC5 Silver Portrait Tag Frame + Crystal Skill Rings */}
       <div className="dmc-bottom-right">
@@ -350,6 +350,92 @@ export const DmcHud: React.FC<DmcHudProps> = ({
           )}
         </div>
       </div>
+
+      {/* DMC5-STYLE ESC PAUSE OVERLAY */}
+      {hud.paused && hud.phase === 'playing' && (
+        <div className="dmc-pause-backdrop" data-testid="pause-menu-overlay">
+          <div className="dmc-pause-shell">
+            {/* LEFT COLUMN: DMC5 Sleek Vertical Menu */}
+            <div className="dmc-pause-left">
+              <div className="dmc-pause-kicker">{pickText(stageDef.name, locale)}</div>
+              <h2 className="dmc-pause-title">{pickText(UI_TEXT.pauseTitle, locale)}</h2>
+              <nav className="dmc-vertical-nav">
+                <button
+                  type="button"
+                  className="dmc-nav-item primary"
+                  onClick={onResume}
+                  data-testid="pause-continue-btn"
+                >
+                  {pickText(UI_TEXT.pauseContinue, locale)}
+                </button>
+                <button
+                  type="button"
+                  className="dmc-nav-item"
+                  onClick={onCheckpoint}
+                  data-testid="pause-checkpoint-btn"
+                >
+                  {pickText(UI_TEXT.pauseCheckpoint, locale)}
+                </button>
+                <button
+                  type="button"
+                  className="dmc-nav-item"
+                  onClick={onRetry}
+                  data-testid="pause-retry-btn"
+                >
+                  {pickText(UI_TEXT.pauseRetry, locale)}
+                </button>
+                <button
+                  type="button"
+                  className="dmc-nav-item"
+                  onClick={hasMenuUnlocked ? onEnterMenu : onBackTitle}
+                  data-testid="pause-quit-btn"
+                >
+                  {hasMenuUnlocked
+                    ? pickText(UI_TEXT.pauseQuitHub, locale)
+                    : pickText(UI_TEXT.pauseQuitTitle, locale)}
+                </button>
+                <button
+                  type="button"
+                  className="dmc-nav-item"
+                  onClick={onOpenOptions}
+                  data-testid="pause-options-btn"
+                >
+                  {pickText(UI_TEXT.pauseOptions, locale)}
+                </button>
+              </nav>
+            </div>
+
+            {/* RIGHT COLUMN: Hero/Difficulty Badge + Clean Controls Diagram */}
+            <div className="dmc-pause-right">
+              <div className="dmc-pause-meta-card">
+                <img className="dmc-pause-avatar" src={activeHero.avatarUrl} alt="" />
+                <div className="dmc-pause-meta-info">
+                  <strong>{pickText(activeHero.name, locale)}</strong>
+                  <span>{pickText(activeHero.weaponLabel, locale)}</span>
+                </div>
+                <span
+                  className="dmc-diff-pill"
+                  style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}
+                >
+                  {pickText(diffDef.name, locale)}
+                </span>
+              </div>
+
+              <div className="dmc-pause-controls-box">
+                <div className="dmc-sub-heading">{pickText(UI_TEXT.optControlsTitle, locale)}</div>
+                <div className="dmc-controls-list">
+                  {CONTROL_GUIDE_ROWS.map((row) => (
+                    <div key={row.keyLabel} className="dmc-control-item">
+                      <kbd className="dmc-kbd">{row.keyLabel}</kbd>
+                      <span>{pickText(row.action, locale)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* VICTORY / DEFEAT RESULT OVERLAY */}
       {(hud.phase === 'victory' || hud.phase === 'defeat') && (

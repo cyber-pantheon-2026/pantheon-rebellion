@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DmcHud } from './components/DmcHud';
 import { DualHeroMenuOverlay } from './components/DualHeroMenuOverlay';
-import { getStageDef, pickText, UI_TEXT } from './data/gameData';
+import { OptionsPanel } from './components/OptionsPanel';
+import { DIFFICULTIES, getStageDef, pickText, UI_TEXT } from './data/gameData';
 import { rebellionAudio } from './systems/audioSynth';
 import {
   createEmptySlot,
@@ -20,6 +21,8 @@ import {
 import type {
   CombatHudSnapshot,
   DamagePopup,
+  DifficultyId,
+  GameSettings,
   HeroId,
   Locale,
   SaveStoreState,
@@ -27,6 +30,8 @@ import type {
   StageId,
   StyleRank,
 } from './types/game';
+
+type TitleSubView = 'root' | 'start';
 
 declare global {
   interface Window {
@@ -41,6 +46,12 @@ declare global {
 export const App: React.FC = () => {
   const [store, setStore] = useState<SaveStoreState>(() => loadSaveStore());
   const [mode, setMode] = useState<ScreenMode>('title');
+  const [titleSubView, setTitleSubView] = useState<TitleSubView>('root');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>(
+    () => loadSaveStore().slots[loadSaveStore().activeSlot].difficulty,
+  );
+  const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
+
   const [activeStageId, setActiveStageId] = useState<StageId>('plaza');
   const [selectedStageId, setSelectedStageId] = useState<StageId>('google_hq');
   const [playIntroOnLaunch, setPlayIntroOnLaunch] = useState<boolean>(true);
@@ -52,8 +63,8 @@ export const App: React.FC = () => {
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
   const stageEngineRef = useRef<RebellionStageEngine | null>(null);
-  const menuHostRef = useRef<HTMLDivElement | null>(null);
-  const menuStageRef = useRef<DualHeroMenuStage | null>(null);
+  const showcaseHostRef = useRef<HTMLDivElement | null>(null);
+  const showcaseStageRef = useRef<DualHeroMenuStage | null>(null);
 
   const storeRef = useRef(store);
   storeRef.current = store;
@@ -61,6 +72,7 @@ export const App: React.FC = () => {
   modeRef.current = mode;
 
   const locale: Locale = store.locale;
+  const settings: GameSettings = store.settings;
   const activeSlotData = store.slots[store.activeSlot];
 
   const updateStore = useCallback((fn: (prev: SaveStoreState) => SaveStoreState) => {
@@ -71,6 +83,13 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  // Live sync audio & visual settings everywhere
+  useEffect(() => {
+    rebellionAudio.setVolumes(settings.bgmVolume, settings.sfxVolume);
+    stageEngineRef.current?.applySettings(settings);
+    showcaseStageRef.current?.setGamma(settings.gamma);
+  }, [settings]);
+
   const handleSetLocale = useCallback(
     (loc: Locale) => {
       rebellionAudio.play('click');
@@ -79,42 +98,59 @@ export const App: React.FC = () => {
     [updateStore],
   );
 
-  // Launch a linear 3-zone stage
-  const launchStage = useCallback(
-    (stageId: StageId, withIntro: boolean) => {
-      rebellionAudio.play('slash1');
-      setActiveStageId(stageId);
-      setPlayIntroOnLaunch(withIntro);
-      setPopups([]);
-      setStageRunSeq((n) => n + 1);
-      setMode('stage');
+  const handleChangeSettings = useCallback(
+    (patch: Partial<GameSettings>) => {
+      rebellionAudio.play('click');
+      updateStore((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+      }));
     },
-    [],
+    [updateStore],
   );
 
-  // Select slot from Title Screen:
-  // Un-cleared CH.1 slot -> straight into CH.1 linear prologue stage (cutscene -> Zone 1/2/3 -> Boss)
-  // Cleared CH.1 slot -> straight into Dual-Hero 3D Menu!
+  // Launch a linear 3-zone stage
+  const launchStage = useCallback((stageId: StageId, withIntro: boolean) => {
+    rebellionAudio.ensureAmbientBgm();
+    rebellionAudio.play('slash1');
+    setOptionsOpen(false);
+    setActiveStageId(stageId);
+    setPlayIntroOnLaunch(withIntro);
+    setPopups([]);
+    setStageRunSeq((n) => n + 1);
+    setMode('stage');
+  }, []);
+
+  // Select slot from Title Layer 2 (Difficulty + Save Slots):
   const handlePlaySlot = useCallback(
     (slotId: 1 | 2 | 3) => {
+      rebellionAudio.ensureAmbientBgm();
       rebellionAudio.play('slash2');
       const slot = storeRef.current.slots[slotId];
+      const nextDiff = selectedDifficulty;
       updateStore((prev) => ({
         ...prev,
         activeSlot: slotId,
         slots: {
           ...prev.slots,
-          [slotId]: { ...prev.slots[slotId], started: true, updatedAt: Date.now() },
+          [slotId]: {
+            ...prev.slots[slotId],
+            started: true,
+            difficulty: nextDiff,
+            updatedAt: Date.now(),
+          },
         },
       }));
       if (hasUnlockedMenu(slot)) {
         setSelectedStageId(slot.clearedStages.includes('google_hq') ? 'openai_hq' : 'google_hq');
+        setTitleSubView('root');
         setMode('menu');
       } else {
+        setTitleSubView('root');
         launchStage('plaza', !slot.introSeen);
       }
     },
-    [launchStage, updateStore],
+    [launchStage, selectedDifficulty, updateStore],
   );
 
   const handleResetSlot = useCallback(
@@ -122,10 +158,10 @@ export const App: React.FC = () => {
       rebellionAudio.play('click');
       updateStore((prev) => ({
         ...prev,
-        slots: { ...prev.slots, [slotId]: createEmptySlot(slotId) },
+        slots: { ...prev.slots, [slotId]: createEmptySlot(slotId, selectedDifficulty) },
       }));
     },
-    [updateStore],
+    [selectedDifficulty, updateStore],
   );
 
   const handleUploadDrive = useCallback(async () => {
@@ -160,11 +196,14 @@ export const App: React.FC = () => {
     if (mode !== 'stage') return;
     const host = stageHostRef.current;
     if (!host) return;
-    const slot = storeRef.current.slots[storeRef.current.activeSlot];
+    const curStore = storeRef.current;
+    const slot = curStore.slots[curStore.activeSlot];
 
     const engine = new RebellionStageEngine(
       host,
       activeStageId,
+      slot.difficulty,
+      curStore.settings,
       slot.tagPrimary,
       slot.tagSecondary,
       playIntroOnLaunch,
@@ -204,33 +243,43 @@ export const App: React.FC = () => {
     };
   }, [mode, activeStageId, playIntroOnLaunch, stageRunSeq, updateStore]);
 
-  // Mount & manage Dual-Hero 3D Showcase Stage on Menu
+  // Mount & manage 3D Showcase Stage (powers BOTH cinematic DMC5 Title Screen AND Dual-Hero 3D Hub!)
   useEffect(() => {
-    if (mode !== 'menu') return;
-    const host = menuHostRef.current;
+    if (mode !== 'title' && mode !== 'menu') return;
+    const host = showcaseHostRef.current;
     if (!host) return;
-    const stage = new DualHeroMenuStage(host);
-    menuStageRef.current = stage;
-    stage.setStageTheme(selectedStageId);
+
+    const preset = mode === 'title' ? 'title' : 'hub';
+    const stage = new DualHeroMenuStage(host, preset);
+    showcaseStageRef.current = stage;
+    stage.setGamma(storeRef.current.settings.gamma);
+
     const slot = storeRef.current.slots[storeRef.current.activeSlot];
-    void stage.setHeroes(slot.tagPrimary, slot.tagSecondary);
+    if (mode === 'title') {
+      stage.setStageTheme('plaza');
+      void stage.setHeroes(slot.tagPrimary, null);
+    } else {
+      stage.setStageTheme(selectedStageId);
+      void stage.setHeroes(slot.tagPrimary, slot.tagSecondary);
+    }
 
     return () => {
       stage.dispose();
-      menuStageRef.current = null;
+      showcaseStageRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  // Keep Dual-Hero 3D Showcase synced when player changes 1P, 2P, slot, or chapter!
+  // Keep 3D Chapter Backdrop synced immediately when switching chapters in the Hub!
   useEffect(() => {
-    if (mode !== 'menu' || !menuStageRef.current) return;
-    menuStageRef.current.setStageTheme(selectedStageId);
+    if (mode !== 'menu' || !showcaseStageRef.current) return;
+    showcaseStageRef.current.setStageTheme(selectedStageId);
   }, [mode, selectedStageId]);
 
+  // Keep 3D Heroes synced when changing 1P, 2P, or slot!
   useEffect(() => {
-    if (mode !== 'menu' || !menuStageRef.current) return;
-    void menuStageRef.current.setHeroes(
+    if (mode !== 'menu' || !showcaseStageRef.current) return;
+    void showcaseStageRef.current.setHeroes(
       activeSlotData.tagPrimary,
       activeSlotData.tagSecondary,
     );
@@ -248,25 +297,18 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // ==================== SCREEN 1: TITLE + 3-SLOT SAVE + DRIVE SNAPSHOT ====================
+  // ==================== SCREEN 1: DMC5 HIERARCHICAL TITLE SCREEN ====================
   if (mode === 'title') {
     return (
       <div className="rebellion-title-root" data-testid="title-screen">
-        <div className="title-bg-glow" aria-hidden="true" />
-        <div className="title-shell">
-          <header className="title-header">
-            <div className="title-brand">
-              <img
-                className="title-crest-mini"
-                src="./assets/ui/hud_crest_orb.png"
-                alt=""
-                draggable={false}
-              />
-              <div>
-                <h1 className="title-main">{pickText(UI_TEXT.gameTitle, locale)}</h1>
-                <p className="title-sub">{pickText(UI_TEXT.gameSub, locale)}</p>
-              </div>
-            </div>
+        {/* Live Full-Screen 3D Cinematic Stage Backdrop */}
+        <div ref={showcaseHostRef} className="title-3d-host" />
+        <div className="title-scrim-overlay" aria-hidden="true" />
+
+        <div className="dmc-title-layer">
+          {/* TOP BAR: Compact Locale Switcher */}
+          <header className="dmc-title-topbar">
+            <span className="dmc-title-credit">{pickText(UI_TEXT.titlePressHint, locale)}</span>
             <div className="locale-group">
               {(['zh-TW', 'en', 'ja'] as Locale[]).map((loc) => (
                 <button
@@ -282,76 +324,187 @@ export const App: React.FC = () => {
             </div>
           </header>
 
-          <section className="title-slots-panel">
-            <div className="slots-hint">{pickText(UI_TEXT.slotSelectHint, locale)}</div>
-            <div className="slots-grid">
-              {([1, 2, 3] as const).map((sn) => {
-                const slot = store.slots[sn];
-                const isSelected = store.activeSlot === sn;
-                const menuOpen = hasUnlockedMenu(slot);
-                return (
-                  <div
-                    key={sn}
-                    className={`slot-card ${isSelected ? 'selected' : ''}`}
-                    data-testid={`save-slot-${sn}`}
-                  >
-                    <div className="slot-card-head">
-                      <strong>
-                        {pickText(UI_TEXT.slotLabel, locale)} {sn}
-                      </strong>
-                      {menuOpen && <span className="slot-badge">3D MENU</span>}
-                    </div>
-                    <div className="slot-card-body">
-                      {slot.started ? (
-                        <>
-                          <div>
-                            {slot.clearedStages.length}/7 · {slot.unlockedHeroes.length}/6 AI
-                          </div>
-                          <div className="slot-orbs">◆ {slot.redOrbs}</div>
-                        </>
-                      ) : (
-                        <div className="slot-empty">{pickText(UI_TEXT.slotNew, locale)}</div>
-                      )}
-                    </div>
-                    <div className="slot-card-actions">
-                      <button
-                        type="button"
-                        className="reb-btn reb-btn-crimson"
-                        onClick={() => handlePlaySlot(sn)}
-                        data-testid={`play-slot-${sn}`}
-                      >
-                        {pickText(UI_TEXT.btnPlay, locale)}
-                      </button>
-                      <button
-                        type="button"
-                        className="reb-btn reb-btn-ghost"
-                        onClick={() => handleResetSlot(sn)}
-                        data-testid={`reset-slot-${sn}`}
-                      >
-                        {pickText(UI_TEXT.btnClear, locale)}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          {/* LAYER 1: DMC5 Sleek Left Vertical Menu (NO Save Slots dumped upfront!) */}
+          {titleSubView === 'root' && (
+            <main className="dmc-title-hero-column" data-testid="title-root-menu">
+              <div className="dmc-logo-block">
+                <img
+                  className="title-crest-mini"
+                  src="./assets/ui/hud_crest_orb.png"
+                  alt=""
+                  draggable={false}
+                />
+                <div>
+                  <h1 className="dmc-logo-main">{pickText(UI_TEXT.gameTitle, locale)}</h1>
+                  <p className="dmc-logo-sub">{pickText(UI_TEXT.gameSub, locale)}</p>
+                </div>
+              </div>
 
-          <footer className="title-drive-bar">
-            <div className="drive-bar-text">
-              <strong>{pickText(UI_TEXT.driveTitle, locale)}</strong>
-              <span>{driveStatus || pickText(UI_TEXT.driveHint, locale)}</span>
-            </div>
-            <div className="drive-bar-actions">
-              <button type="button" className="reb-btn reb-btn-cyan" onClick={handleUploadDrive}>
-                ☁ {pickText(UI_TEXT.driveUpload, locale)}
-              </button>
-              <button type="button" className="reb-btn reb-btn-ghost" onClick={handleRestoreDrive}>
-                ⟳ {pickText(UI_TEXT.driveRestore, locale)}
-              </button>
-            </div>
-          </footer>
+              <nav className="dmc-vertical-nav title-nav">
+                <button
+                  type="button"
+                  className="dmc-nav-item primary"
+                  onClick={() => {
+                    rebellionAudio.ensureAmbientBgm();
+                    rebellionAudio.play('slash1');
+                    setTitleSubView('start');
+                  }}
+                  data-testid="title-start-game-btn"
+                >
+                  {pickText(UI_TEXT.titleStartGame, locale)}
+                </button>
+                <button
+                  type="button"
+                  className="dmc-nav-item"
+                  onClick={() => {
+                    rebellionAudio.play('click');
+                    setOptionsOpen(true);
+                  }}
+                  data-testid="title-options-btn"
+                >
+                  {pickText(UI_TEXT.titleOptions, locale)}
+                </button>
+              </nav>
+            </main>
+          )}
+
+          {/* LAYER 2: Difficulty Selector + 3 Local Save Slots + Google Drive Snapshot */}
+          {titleSubView === 'start' && (
+            <main className="dmc-start-drawer" data-testid="title-start-submenu">
+              <div className="dmc-start-drawer-head">
+                <div>
+                  <span className="dmc-kicker">CAMPAIGN DEPLOYMENT</span>
+                  <h2>{pickText(UI_TEXT.difficultyHeading, locale)}</h2>
+                </div>
+                <button
+                  type="button"
+                  className="reb-btn reb-btn-ghost"
+                  onClick={() => {
+                    rebellionAudio.play('click');
+                    setTitleSubView('root');
+                  }}
+                  data-testid="title-back-root-btn"
+                >
+                  ← {pickText(UI_TEXT.btnBack, locale)}
+                </button>
+              </div>
+
+              {/* Difficulty Cards */}
+              <div className="difficulty-grid" data-testid="difficulty-selector">
+                {DIFFICULTIES.map((d) => {
+                  const active = selectedDifficulty === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={`difficulty-card ${active ? 'selected' : ''}`}
+                      style={
+                        active
+                          ? { borderColor: d.accentHex, boxShadow: `0 0 22px ${d.accentHex}38` }
+                          : undefined
+                      }
+                      onClick={() => {
+                        rebellionAudio.play('click');
+                        setSelectedDifficulty(d.id);
+                      }}
+                      data-testid={`diff-btn-${d.id}`}
+                    >
+                      <div className="diff-card-top">
+                        <strong style={{ color: d.accentHex }}>{pickText(d.name, locale)}</strong>
+                        <span className="diff-badge">{d.badge}</span>
+                      </div>
+                      <p>{pickText(d.subtitle, locale)}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 3 Local Save Slots */}
+              <div className="slots-hint">{pickText(UI_TEXT.slotSelectHint, locale)}</div>
+              <div className="slots-grid">
+                {([1, 2, 3] as const).map((sn) => {
+                  const slot = store.slots[sn];
+                  const isSelected = store.activeSlot === sn;
+                  const menuOpen = hasUnlockedMenu(slot);
+                  return (
+                    <div
+                      key={sn}
+                      className={`slot-card ${isSelected ? 'selected' : ''}`}
+                      data-testid={`save-slot-${sn}`}
+                    >
+                      <div className="slot-card-head">
+                        <strong>
+                          {pickText(UI_TEXT.slotLabel, locale)} {sn}
+                        </strong>
+                        {menuOpen && <span className="slot-badge">3D HUB</span>}
+                      </div>
+                      <div className="slot-card-body">
+                        {slot.started ? (
+                          <>
+                            <div>
+                              {slot.clearedStages.length}/7 · {slot.unlockedHeroes.length}/6 AI ·{' '}
+                              {slot.difficulty.toUpperCase()}
+                            </div>
+                            <div className="slot-orbs">◆ {slot.redOrbs}</div>
+                          </>
+                        ) : (
+                          <div className="slot-empty">{pickText(UI_TEXT.slotNew, locale)}</div>
+                        )}
+                      </div>
+                      <div className="slot-card-actions">
+                        <button
+                          type="button"
+                          className="reb-btn reb-btn-crimson"
+                          onClick={() => handlePlaySlot(sn)}
+                          data-testid={`play-slot-${sn}`}
+                        >
+                          {pickText(UI_TEXT.btnPlay, locale)}
+                        </button>
+                        <button
+                          type="button"
+                          className="reb-btn reb-btn-ghost"
+                          onClick={() => handleResetSlot(sn)}
+                          data-testid={`reset-slot-${sn}`}
+                        >
+                          {pickText(UI_TEXT.btnClear, locale)}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Independent Google Drive 3-Slot Snapshot Bar */}
+              <footer className="title-drive-bar">
+                <div className="drive-bar-text">
+                  <strong>{pickText(UI_TEXT.driveTitle, locale)}</strong>
+                  <span>{driveStatus || pickText(UI_TEXT.driveHint, locale)}</span>
+                </div>
+                <div className="drive-bar-actions">
+                  <button type="button" className="reb-btn reb-btn-cyan" onClick={handleUploadDrive}>
+                    ☁ {pickText(UI_TEXT.driveUpload, locale)}
+                  </button>
+                  <button type="button" className="reb-btn reb-btn-ghost" onClick={handleRestoreDrive}>
+                    ⟳ {pickText(UI_TEXT.driveRestore, locale)}
+                  </button>
+                </div>
+              </footer>
+            </main>
+          )}
         </div>
+
+        {optionsOpen && (
+          <OptionsPanel
+            locale={locale}
+            settings={settings}
+            onChangeLocale={handleSetLocale}
+            onChangeSettings={handleChangeSettings}
+            onClose={() => {
+              rebellionAudio.play('click');
+              setOptionsOpen(false);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -365,14 +518,23 @@ export const App: React.FC = () => {
           <DmcHud
             hud={hud}
             locale={locale}
+            showTutorials={settings.showTutorials}
             popups={popups}
             hasMenuUnlocked={hasUnlockedMenu(activeSlotData)}
             onAdvanceCutscene={() => stageEngineRef.current?.advanceCutscene()}
             onSkipCutscene={() => stageEngineRef.current?.skipCutscene()}
             onAction={(k) => stageEngineRef.current?.performAction(k)}
             onMobileMove={(x, y) => stageEngineRef.current?.setMobileMove(x, y)}
+            onTogglePause={() => stageEngineRef.current?.togglePause()}
+            onResume={() => stageEngineRef.current?.setPaused(false)}
+            onCheckpoint={() => stageEngineRef.current?.restartCurrentZone()}
+            onOpenOptions={() => {
+              rebellionAudio.play('click');
+              setOptionsOpen(true);
+            }}
             onEnterMenu={() => {
               rebellionAudio.play('click');
+              setOptionsOpen(false);
               setSelectedStageId(
                 activeSlotData.clearedStages.includes('google_hq') ? 'openai_hq' : 'google_hq',
               );
@@ -381,7 +543,21 @@ export const App: React.FC = () => {
             onRetry={() => launchStage(activeStageId, false)}
             onBackTitle={() => {
               rebellionAudio.play('click');
+              setOptionsOpen(false);
+              setTitleSubView('root');
               setMode('title');
+            }}
+          />
+        )}
+        {optionsOpen && (
+          <OptionsPanel
+            locale={locale}
+            settings={settings}
+            onChangeLocale={handleSetLocale}
+            onChangeSettings={handleChangeSettings}
+            onClose={() => {
+              rebellionAudio.play('click');
+              setOptionsOpen(false);
             }}
           />
         )}
@@ -389,10 +565,10 @@ export const App: React.FC = () => {
     );
   }
 
-  // ==================== SCREEN 3: DUAL-HERO 3D CENTER MENU ====================
+  // ==================== SCREEN 3: DUAL-HERO 3D CENTER MENU (WITH 7-CHAPTER 3D BACKDROPS) ====================
   return (
     <div className="rebellion-menu-root" data-testid="menu-screen">
-      <div ref={menuHostRef} className="menu-canvas-host" />
+      <div ref={showcaseHostRef} className="menu-canvas-host" />
       <DualHeroMenuOverlay
         locale={locale}
         activeSlot={store.activeSlot}
@@ -439,13 +615,30 @@ export const App: React.FC = () => {
         }}
         onUploadDrive={handleUploadDrive}
         onRestoreDrive={handleRestoreDrive}
+        onOpenOptions={() => {
+          rebellionAudio.play('click');
+          setOptionsOpen(true);
+        }}
         onDeploy={() => launchStage(selectedStageId, false)}
         onReplayIntro={() => launchStage('plaza', true)}
         onBackTitle={() => {
           rebellionAudio.play('click');
+          setTitleSubView('root');
           setMode('title');
         }}
       />
+      {optionsOpen && (
+        <OptionsPanel
+          locale={locale}
+          settings={settings}
+          onChangeLocale={handleSetLocale}
+          onChangeSettings={handleChangeSettings}
+          onClose={() => {
+            rebellionAudio.play('click');
+            setOptionsOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

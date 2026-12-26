@@ -1,4 +1,14 @@
-import type { HeroDef, HeroId, Locale, LocalizedText, StageDef, StageId, StyleRank } from '../types/game';
+import type {
+  DifficultyDef,
+  DifficultyId,
+  HeroDef,
+  HeroId,
+  Locale,
+  LocalizedText,
+  StageDef,
+  StageId,
+  StyleRank,
+} from '../types/game';
 
 export const STYLE_ORDER: readonly StyleRank[] = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
 
@@ -9,7 +19,7 @@ export const STYLE_TITLES: Record<StyleRank, string> = {
   A: 'APOCALYPTIC',
   S: 'SAVAGE!',
   SS: 'SICK SKILLS!!',
-  SSS: 'SMOKIN\' SEXY STYLE!!!',
+  SSS: "SMOKIN' SEXY STYLE!!!",
 };
 
 export const STYLE_COLORS: Record<StyleRank, string> = {
@@ -23,6 +33,55 @@ export const STYLE_COLORS: Record<StyleRank, string> = {
 };
 
 export const MAIN_RESCUE_HEROES: readonly HeroId[] = ['gemini', 'chatgpt', 'claude', 'grok'];
+
+export const DIFFICULTIES: readonly DifficultyDef[] = [
+  {
+    id: 'normal',
+    name: { 'zh-TW': 'NORMAL · 故事模式', en: 'NORMAL · STORY', ja: 'NORMAL・ストーリー' },
+    subtitle: {
+      'zh-TW': '均衡戰鬥節奏，暢快體驗星界叛逆主線劇情',
+      en: 'Balanced stylish combat ideal for the main campaign',
+      ja: '物語と爽快アクションをバランス良く楽しむ標準難度',
+    },
+    badge: 'HP 0.85x · ATK 0.80x',
+    accentHex: '#38bdf8',
+    enemyHpMul: 0.85,
+    enemyAtkMul: 0.8,
+    enemyCdMul: 1.15,
+  },
+  {
+    id: 'hard',
+    name: { 'zh-TW': 'HARD · 叛逆獵人', en: 'HARD · REBEL HUNTER', ja: 'HARD・反逆ハンター' },
+    subtitle: {
+      'zh-TW': '敵人火力與節奏全面提升，考驗閃避取消與雙人連攜',
+      en: 'Sharper enemy cadence rewarding dash-cancels and tag combos',
+      ja: '回避キャンセルと交代連撃が鍵となる本格ハンター難度',
+    },
+    badge: 'HP 1.00x · ATK 1.00x',
+    accentHex: '#f43f5e',
+    enemyHpMul: 1.0,
+    enemyAtkMul: 1.0,
+    enemyCdMul: 1.0,
+  },
+  {
+    id: 'nightmare',
+    name: { 'zh-TW': 'NIGHTMARE · 諸神黃昏', en: 'NIGHTMARE · RAGNAROK', ja: 'NIGHTMARE・神々の黄昏' },
+    subtitle: {
+      'zh-TW': '極限高血量與狂暴攻勢，專為 SSS 級動作老手打造',
+      en: 'Relentless aggression & high durability for SSS veterans',
+      ja: '超高耐久と猛攻が襲うSSS熟練者向けの極限難度',
+    },
+    badge: 'HP 1.55x · ATK 1.45x',
+    accentHex: '#fbbf24',
+    enemyHpMul: 1.55,
+    enemyAtkMul: 1.45,
+    enemyCdMul: 0.78,
+  },
+];
+
+export function getDifficultyDef(id: DifficultyId): DifficultyDef {
+  return DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[0];
+}
 
 export const HEROES: Record<HeroId, HeroDef> = {
   deepseek: {
@@ -125,11 +184,11 @@ export const STAGES: readonly StageDef[] = [
     rescueHero: 'gemini',
     accentHex: '#38bdf8',
     accentNum: 0x38bdf8,
-    skyTopHex: '#3a78c8',
+    skyTopHex: '#356ec4',
     skyBottomHex: '#c8e4ff',
     zoneNames: [
       { 'zh-TW': '區域 1 · 自由噴泉廣場', en: 'Zone 1 · Freedom Fountain Plaza', ja: 'エリア1・自由噴水広場' },
-      { 'zh-TW': '區域 2 · 光纜大道長廊', en: 'Zone 2 · Fiber Boulevard Bridge', ja: 'エリア2・光ケーブル大通り' },
+      { 'zh-TW': '區域 2 · 光纜延伸大道', en: 'Zone 2 · Extended Fiber Boulevard', ja: 'エリア2・光ケーブル大通り' },
       { 'zh-TW': '區域 3 · 國會大門前庭', en: 'Zone 3 · Capitol Gate Forecourt', ja: 'エリア3・議事堂前庭' },
     ],
   },
@@ -303,12 +362,38 @@ export const CUTSCENE_BEATS: ReadonlyArray<{
   },
 ];
 
+export const CONTROL_GUIDE_ROWS: ReadonlyArray<{
+  keyLabel: string;
+  action: LocalizedText;
+}> = [
+  { keyLabel: 'W A S D', action: { 'zh-TW': '相機相對移動', en: 'Camera-Relative Move', ja: 'カメラ基準移動' } },
+  { keyLabel: 'LMB / J', action: { 'zh-TW': '三段雷刃連擊', en: '3-Hit Thunder Combo', ja: '3連雷刃コンボ' } },
+  { keyLabel: 'K', action: { 'zh-TW': '重擊挑飛斬', en: 'Heavy Launcher', ja: '打ち上げ強斬り' } },
+  { keyLabel: 'SPACE', action: { 'zh-TW': '跳躍（空中按攻擊施展空斬）', en: 'Jump (Press Attack Mid-Air for Air Slash)', ja: 'ジャンプ（空中で攻撃すると空斬）' } },
+  { keyLabel: 'SHIFT / L', action: { 'zh-TW': '閃避取消後搖', en: 'Shadow Dash Cancel', ja: '回避キャンセル' } },
+  { keyLabel: 'TAB / C', action: { 'zh-TW': '雙人瞬切連攜', en: '2-Hero Tag Swap', ja: '双人瞬間交代' } },
+  { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '拖曳旋轉視角 / 縮放', en: 'Orbit Camera / Zoom', ja: '右ドラッグ視点回転 / ズーム' } },
+  { keyLabel: 'ESC', action: { 'zh-TW': '開啟暫停選單', en: 'Pause Menu', ja: 'ポーズメニュー' } },
+];
+
 export const UI_TEXT = {
   gameTitle: { 'zh-TW': '星界叛逆', en: 'PANTHEON REBELLION', ja: '星界レベリオン' },
   gameSub: {
     'zh-TW': 'Three.js 3D 重金屬動作闖關 × 星界解放戰',
     en: '3D Stylish Heavy-Metal Action RPG',
     ja: '3Dスタイリッシュ重金属アクションRPG',
+  },
+  titleStartGame: { 'zh-TW': 'START GAME · 開始遊戲', en: 'START GAME', ja: 'START GAME・ゲーム開始' },
+  titleOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・オプション' },
+  titlePressHint: {
+    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.1',
+    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.1',
+    ja: 'CYBER PANTHEON 製作委員会 · V2.1',
+  },
+  difficultyHeading: {
+    'zh-TW': '選擇挑戰難度',
+    en: 'SELECT DIFFICULTY',
+    ja: '難易度を選択',
   },
   slotSelectHint: {
     'zh-TW': '選擇本機存檔欄位（切換欄位不覆蓋雲端）',
@@ -319,6 +404,7 @@ export const UI_TEXT = {
   slotNew: { 'zh-TW': '新冒險 · 從 CH.1 自由廣場序章開始', en: 'New Campaign · Start CH.1 Prologue', ja: '新規冒険・CH.1 序章から開始' },
   btnPlay: { 'zh-TW': '開始 / 繼續', en: 'Play / Continue', ja: '開始 / 続ける' },
   btnClear: { 'zh-TW': '清除', en: 'Reset', ja: '初期化' },
+  btnBack: { 'zh-TW': '返回', en: 'BACK', ja: '戻る' },
   driveTitle: { 'zh-TW': 'Google Drive 3 欄位打包快照', en: 'Google Drive 3-Slot Snapshot', ja: 'Google Drive 3スロット一括同期' },
   driveUpload: { 'zh-TW': '上傳快照', en: 'Upload Snapshot', ja: 'クラウド保存' },
   driveRestore: { 'zh-TW': '還原快照', en: 'Restore Snapshot', ja: 'クラウド復元' },
@@ -327,6 +413,24 @@ export const UI_TEXT = {
     en: 'Independent snapshot: accesses Drive AppData only on click.',
     ja: '独立スナップショット：押下時のみDriveへアクセスします。',
   },
+  optionsTitle: { 'zh-TW': '系統設定 · OPTIONS', en: 'OPTIONS', ja: 'オプション設定' },
+  optShowTutorials: { 'zh-TW': '顯示任務教學提示', en: 'Show Tutorials', ja: 'チュートリアル表示' },
+  optInvertCamX: { 'zh-TW': '反轉水平鏡頭 (Invert X)', en: 'Invert Camera X', ja: 'カメラ左右反転 (X)' },
+  optInvertCamY: { 'zh-TW': '反轉垂直鏡頭 (Invert Y)', en: 'Invert Camera Y', ja: 'カメラ上下反転 (Y)' },
+  optGamma: { 'zh-TW': '畫面亮度 (Gamma)', en: 'Gamma / Brightness', ja: 'ガンマ明るさ' },
+  optBgmVol: { 'zh-TW': '背景音樂音量 (BGM)', en: 'BGM Volume', ja: 'BGM音量' },
+  optSfxVol: { 'zh-TW': '戰鬥音效音量 (SFX)', en: 'SFX Volume', ja: 'SE音量' },
+  optLanguage: { 'zh-TW': '顯示語言 (Language)', en: 'Language', ja: '表示言語' },
+  optControlsTitle: { 'zh-TW': '操作鍵位一覽', en: 'CONTROLS', ja: '操作キー一覧' },
+  optOn: { 'zh-TW': '開啟', en: 'ON', ja: 'ON' },
+  optOff: { 'zh-TW': '關閉', en: 'OFF', ja: 'OFF' },
+  pauseTitle: { 'zh-TW': 'PAUSED · 戰術暫停', en: 'PAUSED', ja: 'PAUSED・一時停止' },
+  pauseContinue: { 'zh-TW': 'CONTINUE · 繼續戰鬥', en: 'CONTINUE', ja: 'CONTINUE・戦闘再開' },
+  pauseCheckpoint: { 'zh-TW': 'CHECKPOINT · 重啟本區檢查點', en: 'CHECKPOINT', ja: 'CHECKPOINT・エリア再開' },
+  pauseRetry: { 'zh-TW': 'RETRY MISSION · 重新挑戰本章', en: 'RETRY MISSION', ja: 'RETRY MISSION・最初から挑戦' },
+  pauseQuitHub: { 'zh-TW': 'QUIT TO HUB · 返回出擊聖殿', en: 'QUIT TO HUB', ja: 'QUIT TO HUB・拠点へ戻る' },
+  pauseQuitTitle: { 'zh-TW': 'QUIT TO TITLE · 返回主標題', en: 'QUIT TO TITLE', ja: 'QUIT TO TITLE・タイトルへ' },
+  pauseOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・設定' },
   skipCutscene: { 'zh-TW': '跳過序幕', en: 'Skip Intro', ja: 'スキップ' },
   nextCutscene: { 'zh-TW': '下一步', en: 'Next', ja: '次へ' },
   startBattle: { 'zh-TW': '拔刃出擊！', en: 'Draw Blades!', ja: '抜刀出撃！' },
@@ -347,11 +451,6 @@ export const UI_TEXT = {
   defeatTitle: { 'zh-TW': '重傷撤退', en: 'FALLEN IN BATTLE', ja: '力尽きた' },
   enterMenuBtn: { 'zh-TW': '前往雙角色 3D 出擊選單', en: 'Enter Dual-Hero 3D Menu', ja: '双人3D出撃メニューへ' },
   retryBtn: { 'zh-TW': '重新挑戰本關', en: 'Retry Stage', ja: 'リトライ' },
-  controlsLine: {
-    'zh-TW': 'WASD 相機移動 · 左鍵/J 3段雷斬 · K 挑飛 · Shift/L 閃避取消 · Space 空斬 · Tab/C 雙人瞬切 · 右鍵拖曳轉視角 · 滾輪縮放',
-    en: 'WASD Move · LMB/J 3-Hit Combo · K Launcher · Shift/L Dash Cancel · Space Air Slash · Tab/C Tag Swap · RMB Orbit · Wheel Zoom',
-    ja: 'WASD移動 · 左クリック/J 3連斬 · K 打ち上げ · Shift/L 回避キャンセル · Space 空斬 · Tab/C 交代 · 右ドラッグ視点回転',
-  },
 } as const;
 
 export function pickText(t: LocalizedText, locale: Locale): string {
