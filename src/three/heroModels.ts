@@ -5,7 +5,15 @@ import { HEROES } from '../data/gameData';
 import type { HeroId } from '../types/game';
 import { upgradeMaterialVisuals } from './visualPipeline';
 
-export type HeroAnimName = 'Idle' | 'Run' | 'Dash' | 'Attack_Slash_1' | 'Attack_Slash_2';
+export type HeroAnimName =
+  | 'Idle'
+  | 'Run'
+  | 'Dash'
+  | 'Attack_Slash_1'
+  | 'Attack_Slash_2'
+  | 'Attack_Combo_1'
+  | 'Attack_Combo_2'
+  | 'Attack_Combo_3';
 
 export interface HeroModelHandle {
   heroId: HeroId;
@@ -55,9 +63,10 @@ function enhanceHeroMaterials(
           upgradeMaterialVisuals(m, {
             surface: isMetal ? 'metal' : 'fabric',
             repeat: isMetal ? 2 : 3,
-            normalScale: isMetal ? 0.42 : 0.28,
+            normalScale: isMetal ? 0.42 : 0.26,
+            celStyle: 'character',
             rimColorHex,
-            rimStrength: 0.46,
+            rimStrength: 0.54,
             maxAniso,
           });
         } else {
@@ -243,10 +252,19 @@ export async function loadHeroModel(
           key === 'Run' ||
           key === 'Dash' ||
           key === 'Attack_Slash_1' ||
-          key === 'Attack_Slash_2'
+          key === 'Attack_Slash_2' ||
+          key === 'Attack_Combo_1' ||
+          key === 'Attack_Combo_2' ||
+          key === 'Attack_Combo_3'
         ) {
           actions[key] = mixer.clipAction(clip);
         }
+      }
+      // Graceful clip aliasing: map Attack_Combo_1/2/3 -> Attack_Slash_1/2 if new clips not yet exported
+      if (!actions.Attack_Combo_1 && actions.Attack_Slash_1) actions.Attack_Combo_1 = actions.Attack_Slash_1;
+      if (!actions.Attack_Combo_2 && actions.Attack_Slash_2) actions.Attack_Combo_2 = actions.Attack_Slash_2;
+      if (!actions.Attack_Combo_3 && (actions.Attack_Slash_1 || actions.Attack_Slash_2)) {
+        actions.Attack_Combo_3 = actions.Attack_Slash_2 ?? actions.Attack_Slash_1;
       }
 
       let activeAnimName: HeroAnimName = 'Idle';

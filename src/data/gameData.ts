@@ -386,9 +386,9 @@ export const UI_TEXT = {
   titleStartGame: { 'zh-TW': 'START GAME · 開始遊戲', en: 'START GAME', ja: 'START GAME・ゲーム開始' },
   titleOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・オプション' },
   titlePressHint: {
-    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.1',
-    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.1',
-    ja: 'CYBER PANTHEON 製作委員会 · V2.1',
+    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.2',
+    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.2',
+    ja: 'CYBER PANTHEON 製作委員会 · V2.2',
   },
   difficultyHeading: {
     'zh-TW': '選擇挑戰難度',

@@ -47,6 +47,8 @@ export const App: React.FC = () => {
   const [store, setStore] = useState<SaveStoreState>(() => loadSaveStore());
   const [mode, setMode] = useState<ScreenMode>('title');
   const [titleSubView, setTitleSubView] = useState<TitleSubView>('root');
+  const [titleFocusIdx, setTitleFocusIdx] = useState<number>(0);
+  const [slotFocusIdx, setSlotFocusIdx] = useState<number>(0); // 0..2 -> Slot 1..3
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>(
     () => loadSaveStore().slots[loadSaveStore().activeSlot].difficulty,
   );
@@ -285,6 +287,56 @@ export const App: React.FC = () => {
     );
   }, [mode, activeSlotData.tagPrimary, activeSlotData.tagSecondary, store.activeSlot]);
 
+  // Full Keyboard Navigation on Title Screen (Layer 1 & Layer 2: ↑/↓/W/S, ←/→/A/D, Enter/Space, Esc!)
+  useEffect(() => {
+    if (mode !== 'title' || optionsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (titleSubView === 'root') {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          setTitleFocusIdx((i) => (i === 0 ? 1 : 0));
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          if (titleFocusIdx === 0) {
+            rebellionAudio.ensureAmbientBgm();
+            rebellionAudio.play('slash1');
+            setTitleSubView('start');
+          } else {
+            rebellionAudio.play('click');
+            setOptionsOpen(true);
+          }
+        }
+      } else if (titleSubView === 'start') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          setTitleSubView('root');
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          setSlotFocusIdx((i) => (i + 2) % 3);
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          setSlotFocusIdx((i) => (i + 1) % 3);
+        } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          const diffIds: DifficultyId[] = ['normal', 'hard', 'nightmare'];
+          const dir = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : -1;
+          const idx = diffIds.indexOf(selectedDifficulty);
+          setSelectedDifficulty(diffIds[(idx + dir + 3) % 3]);
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          handlePlaySlot((slotFocusIdx + 1) as 1 | 2 | 3);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handlePlaySlot, mode, optionsOpen, selectedDifficulty, slotFocusIdx, titleFocusIdx, titleSubView]);
+
   // Expose debug API for Playwright automated QA
   useEffect(() => {
     window.__REBELLION_DEBUG__ = {
@@ -343,7 +395,8 @@ export const App: React.FC = () => {
               <nav className="dmc-vertical-nav title-nav">
                 <button
                   type="button"
-                  className="dmc-nav-item primary"
+                  className={`dmc-nav-item primary ${titleFocusIdx === 0 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setTitleFocusIdx(0)}
                   onClick={() => {
                     rebellionAudio.ensureAmbientBgm();
                     rebellionAudio.play('slash1');
@@ -351,20 +404,33 @@ export const App: React.FC = () => {
                   }}
                   data-testid="title-start-game-btn"
                 >
-                  {pickText(UI_TEXT.titleStartGame, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {titleFocusIdx === 0 ? '▶' : ''}
+                  </span>
+                  <span>{pickText(UI_TEXT.titleStartGame, locale)}</span>
                 </button>
                 <button
                   type="button"
-                  className="dmc-nav-item"
+                  className={`dmc-nav-item ${titleFocusIdx === 1 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setTitleFocusIdx(1)}
                   onClick={() => {
                     rebellionAudio.play('click');
                     setOptionsOpen(true);
                   }}
                   data-testid="title-options-btn"
                 >
-                  {pickText(UI_TEXT.titleOptions, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {titleFocusIdx === 1 ? '▶' : ''}
+                  </span>
+                  <span>{pickText(UI_TEXT.titleOptions, locale)}</span>
                 </button>
               </nav>
+              <div className="dmc-kbd-hint-bar">
+                <kbd className="dmc-kbd">↑ ↓ / W S</kbd>
+                <span>{locale === 'zh-TW' ? '切換選項' : locale === 'ja' ? '選択' : 'Navigate'}</span>
+                <kbd className="dmc-kbd">ENTER</kbd>
+                <span>{locale === 'zh-TW' ? '確認' : locale === 'ja' ? '決定' : 'Confirm'}</span>
+              </div>
             </main>
           )}
 
@@ -429,7 +495,8 @@ export const App: React.FC = () => {
                   return (
                     <div
                       key={sn}
-                      className={`slot-card ${isSelected ? 'selected' : ''}`}
+                      className={`slot-card ${isSelected ? 'selected' : ''} ${slotFocusIdx === sn - 1 ? 'kbd-focus' : ''}`}
+                      onMouseEnter={() => setSlotFocusIdx(sn - 1)}
                       data-testid={`save-slot-${sn}`}
                     >
                       <div className="slot-card-head">

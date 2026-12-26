@@ -11,6 +11,7 @@ import {
 import type { WebGLFallbackTier } from './webglFactory';
 
 export type ProceduralSurfaceKind = 'stone' | 'asphalt' | 'marble' | 'metal' | 'fabric';
+export type CelShaderStyle = 'character' | 'environment' | 'mech';
 
 interface SurfaceTexturePair {
   normalMap: THREE.CanvasTexture;
@@ -26,12 +27,10 @@ function buildHeightGrid(size: number, kind: ProceduralSurfaceKind): Float32Arra
       const u = x / size;
       const v = y / size;
       let val = 0.5;
-      // Deterministic pseudo-noise hash
       const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
       const noise = hash - Math.floor(hash);
 
       if (kind === 'stone') {
-        // Cobblestone tile grid + bevel + grain
         const cols = 6;
         const rows = 6;
         const rowIdx = Math.floor(v * rows);
@@ -43,25 +42,22 @@ function buildHeightGrid(size: number, kind: ProceduralSurfaceKind): Float32Arra
         const wave = Math.sin(u * Math.PI * 12) * Math.cos(v * Math.PI * 12) * 0.08;
         val = 0.25 + bevel * 0.62 + wave + (noise - 0.5) * 0.12;
       } else if (kind === 'asphalt') {
-        // Fiber-optic road slabs + fine aggregate grit
         const seam = Math.abs(((v * 4) % 1) - 0.5) > 0.47 ? -0.25 : 0;
         val = 0.52 + seam + (noise - 0.5) * 0.26 + Math.sin(u * Math.PI * 8) * 0.05;
       } else if (kind === 'marble') {
-        // Classical marble veins & polished tiles
-        const vein = Math.sin((u * 3.5 + v * 2.2 + Math.sin(u * 9) * 0.15) * Math.PI * 2) * 0.5 + 0.5;
+        const vein =
+          Math.sin((u * 3.5 + v * 2.2 + Math.sin(u * 9) * 0.15) * Math.PI * 2) * 0.5 + 0.5;
         const tileEdge =
           Math.min((u * 4) % 1, 1 - ((u * 4) % 1), (v * 4) % 1, 1 - ((v * 4) % 1)) < 0.025
             ? -0.28
             : 0;
         val = 0.65 + vein * 0.18 + tileEdge + (noise - 0.5) * 0.05;
       } else if (kind === 'metal') {
-        // Brushed anisotropic metallic micro-grooves + panel seam
         const brush = Math.sin(y * 1.45) * 0.12 + (noise - 0.5) * 0.1;
         const panel = x % 64 < 2 || y % 64 < 2 ? -0.22 : 0;
         val = 0.58 + brush + panel;
       } else {
-        // Fine anime cloth / leather weave
-        const weave = (Math.sin(x * 1.6) * Math.sin(y * 1.6)) * 0.14;
+        const weave = Math.sin(x * 1.6) * Math.sin(y * 1.6) * 0.14;
         val = 0.54 + weave + (noise - 0.5) * 0.07;
       }
       h[y * size + x] = Math.max(0, Math.min(1, val));
@@ -79,7 +75,8 @@ export function getProceduralSurfaceMaps(
   if (!base) {
     const size = 256;
     const heights = buildHeightGrid(size, kind);
-    const strength = kind === 'stone' ? 3.0 : kind === 'asphalt' ? 2.4 : kind === 'metal' ? 1.8 : 1.5;
+    const strength =
+      kind === 'stone' ? 3.0 : kind === 'asphalt' ? 2.4 : kind === 'metal' ? 1.8 : 1.5;
 
     const normCanvas = document.createElement('canvas');
     normCanvas.width = size;
@@ -145,8 +142,10 @@ export function getProceduralSurfaceMaps(
 }
 
 /**
- * Injects procedural Normal + Roughness maps on materials lacking them, and optionally adds
- * a crisp Anime Fresnel Rim Light shader hook on MeshStandardMaterial characters!
+ * Upgrades PBR materials with:
+ *  1) Automatic procedural Normal/Roughness maps when missing
+ *  2) miHoYo / PrimoToon-inspired NPR Cel Shadow Ramp (cool shadow / warm lit split),
+ *     stepped anime specular band, light-masked Fresnel rim glow, and subtle cavity AO!
  */
 export function upgradeMaterialVisuals(
   mat: THREE.Material,
@@ -156,6 +155,7 @@ export function upgradeMaterialVisuals(
     normalScale?: number;
     rimColorHex?: number;
     rimStrength?: number;
+    celStyle?: CelShaderStyle;
     maxAniso?: number;
   } = {},
 ): void {
@@ -174,47 +174,101 @@ export function upgradeMaterialVisuals(
     maps.normalMap.anisotropy = aniso;
     maps.roughnessMap.anisotropy = aniso;
     std.normalMap = maps.normalMap;
-    std.normalScale = new THREE.Vector2(opts.normalScale ?? 0.68, opts.normalScale ?? 0.68);
+    std.normalScale = new THREE.Vector2(opts.normalScale ?? 0.65, opts.normalScale ?? 0.65);
     if (!std.roughnessMap) {
       std.roughnessMap = maps.roughnessMap;
     }
     std.needsUpdate = true;
   }
   if (typeof std.envMapIntensity === 'number') {
-    std.envMapIntensity = Math.max(std.envMapIntensity, 1.05);
+    std.envMapIntensity = Math.max(std.envMapIntensity, opts.celStyle === 'character' ? 1.15 : 1.0);
   }
   if (typeof std.roughness === 'number' && std.roughness > 0.88) {
     std.roughness = 0.68;
   }
 
-  // Subtle Anime Fresnel Rim Light for hero/enemy silhouettes
-  if (opts.rimColorHex !== undefined && !std.userData.__animeRimPatched) {
-    std.userData.__animeRimPatched = true;
-    const rimCol = new THREE.Color(opts.rimColorHex);
-    const rimStr = opts.rimStrength ?? 0.52;
+  const style = opts.celStyle ?? (opts.rimColorHex !== undefined ? 'character' : undefined);
+  if (style && !std.userData.__primoToonPatched) {
+    std.userData.__primoToonPatched = true;
+    const rimCol = new THREE.Color(opts.rimColorHex ?? 0x7dd3fc);
+    const rimStr =
+      opts.rimStrength ?? (style === 'character' ? 0.56 : style === 'mech' ? 0.62 : 0.14);
+    const celMix = style === 'character' ? 0.42 : style === 'mech' ? 0.28 : 0.18;
+    const specBoost = style === 'character' ? 0.24 : style === 'mech' ? 0.34 : 0.08;
+    const shadowTint =
+      style === 'character'
+        ? new THREE.Color(0x6d7bb8)
+        : style === 'mech'
+          ? new THREE.Color(0x4b5c80)
+          : new THREE.Color(0x7c8cb2);
+    const keyDir = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
+
     const prevCompile = std.onBeforeCompile;
     std.onBeforeCompile = (shader, renderer) => {
       prevCompile?.call(std, shader, renderer);
-      shader.uniforms.uAnimeRimColor = { value: rimCol };
-      shader.uniforms.uAnimeRimStrength = { value: rimStr };
+      shader.uniforms.uPrimoRimColor = { value: rimCol };
+      shader.uniforms.uPrimoRimStrength = { value: rimStr };
+      shader.uniforms.uPrimoCelMix = { value: celMix };
+      shader.uniforms.uPrimoSpecBoost = { value: specBoost };
+      shader.uniforms.uPrimoShadowTint = { value: shadowTint };
+      shader.uniforms.uPrimoKeyDir = { value: keyDir };
+
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
-uniform vec3 uAnimeRimColor;
-uniform float uAnimeRimStrength;`,
+uniform vec3 uPrimoRimColor;
+uniform float uPrimoRimStrength;
+uniform float uPrimoCelMix;
+uniform float uPrimoSpecBoost;
+uniform vec3 uPrimoShadowTint;
+uniform vec3 uPrimoKeyDir;`,
         )
         .replace(
           '#include <dithering_fragment>',
-          `vec3 animeViewDir = normalize(vViewPosition);
-float animeFresnel = pow(1.0 - clamp(abs(dot(normalize(normal), animeViewDir)), 0.0, 1.0), 2.8);
-gl_FragColor.rgb += uAnimeRimColor * animeFresnel * uAnimeRimStrength;
+          `vec3 pN = normalize(normal);
+vec3 pV = normalize(vViewPosition);
+vec3 pL = normalize((viewMatrix * vec4(uPrimoKeyDir, 0.0)).xyz);
+float pHalfLambert = dot(pN, pL) * 0.5 + 0.5;
+// PrimoToon 2-band stylized shadow ramp (cool shadow tint -> crisp warm lit band)
+float pCelRamp = smoothstep(0.36, 0.54, pHalfLambert);
+vec3 pRampTint = mix(uPrimoShadowTint, vec3(1.04, 1.02, 0.99), pCelRamp);
+// Subtle underside cavity AO
+float pSkyAo = mix(0.86, 1.0, smoothstep(-0.65, 0.35, pN.y));
+gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * pRampTint * pSkyAo, uPrimoCelMix);
+// Stepped Anime Blinn-Phong specular highlight band
+vec3 pH = normalize(pL + pV);
+float pSpecBand = smoothstep(0.86, 0.93, max(dot(pN, pH), 0.0)) * pCelRamp;
+gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * pSpecBand * uPrimoSpecBoost;
+// Light-direction-masked PrimoToon Fresnel Rim Light
+float pFresnel = pow(1.0 - clamp(abs(dot(pN, pV)), 0.0, 1.0), 2.9);
+float pRimMask = mix(0.28, 1.0, pCelRamp);
+gl_FragColor.rgb += uPrimoRimColor * pFresnel * pRimMask * uPrimoRimStrength;
 #include <dithering_fragment>`,
         );
     };
-    std.customProgramCacheKey = () => `anime_rim_${opts.rimColorHex}_${rimStr}`;
+    std.customProgramCacheKey = () =>
+      `primotoon_${style}_${opts.rimColorHex ?? 0}_${rimStr.toFixed(2)}`;
     std.needsUpdate = true;
   }
+}
+
+/**
+ * Configures high-resolution soft sun shadows with calibrated bias & normalBias
+ * to eliminate architectural shadow acne & banding stripes!
+ */
+export function configureCrispSunShadow(sun: THREE.DirectionalLight, halfExtent = 26): void {
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.00018;
+  sun.shadow.normalBias = 0.048;
+  sun.shadow.radius = 2.6;
+  sun.shadow.camera.left = -halfExtent;
+  sun.shadow.camera.right = halfExtent;
+  sun.shadow.camera.top = halfExtent;
+  sun.shadow.camera.bottom = -halfExtent;
+  sun.shadow.camera.near = 2;
+  sun.shadow.camera.far = 96;
 }
 
 /**
@@ -247,7 +301,6 @@ export function createSkyStudioEnvironment(
   );
   envScene.add(dome);
 
-  // Soft studio lightboxes for crisp metallic reflections
   const keyPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(8, 5),
     new THREE.MeshBasicMaterial({ color: 0xfff8e8, side: THREE.DoubleSide }),
@@ -258,7 +311,10 @@ export function createSkyStudioEnvironment(
 
   const rimPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(7, 4),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(horizonHex).multiplyScalar(1.4), side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(horizonHex).multiplyScalar(1.4),
+      side: THREE.DoubleSide,
+    }),
   );
   rimPanel.position.set(-7, 5, -7);
   rimPanel.lookAt(0, 0, 0);
@@ -303,16 +359,12 @@ function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
   return false;
 }
 
-/**
- * Builds a cinematic EffectComposer pipeline (ACES Filmic ToneMapping + Soft Bloom + Subtle Vignette)
- * with automatic graceful fallback to direct WebGL rendering on software/fallback contexts!
- */
 export function createSafePostPipeline(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
   tier: WebGLFallbackTier,
-  baseExposure = 1.08,
+  baseExposure = 1.06,
 ): SafePostPipeline {
   let gammaFactor = 1.0;
   const applyExposure = () => {
@@ -341,14 +393,14 @@ export function createSafePostPipeline(
     const renderPass = new RenderPass(scene, camera);
     const bloom = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.82,
-      luminanceSmoothing: 0.28,
-      intensity: 0.52,
+      luminanceThreshold: 0.84,
+      luminanceSmoothing: 0.26,
+      intensity: 0.48,
     });
     const vignette = new VignetteEffect({
       eskil: false,
-      offset: 0.36,
-      darkness: 0.42,
+      offset: 0.38,
+      darkness: 0.36,
     });
     const toneMapping = new ToneMappingEffect({
       mode: ToneMappingMode.ACES_FILMIC,

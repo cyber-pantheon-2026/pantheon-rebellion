@@ -4,6 +4,7 @@ import type { HeroId, StageId } from '../types/game';
 import { buildChapterBackdrop, type ChapterBackdropHandle } from './chapterBackdrops';
 import { loadHeroModel, type HeroModelHandle } from './heroModels';
 import {
+  configureCrispSunShadow,
   createSafePostPipeline,
   createSkyStudioEnvironment,
   getProceduralSurfaceMaps,
@@ -88,13 +89,7 @@ export class DualHeroMenuStage {
 
     this.keyLight = new THREE.DirectionalLight(0xfff5e4, 2.05);
     this.keyLight.position.set(4.6, 7.5, 5.2);
-    this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.camera.left = -6;
-    this.keyLight.shadow.camera.right = 6;
-    this.keyLight.shadow.camera.top = 6;
-    this.keyLight.shadow.camera.bottom = -4;
+    configureCrispSunShadow(this.keyLight, 6);
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 28;
     this.scene.add(this.keyLight);
@@ -106,6 +101,11 @@ export class DualHeroMenuStage {
     this.accentLight = new THREE.PointLight(0x38bdf8, 3.4, 15);
     this.accentLight.position.set(0, 2.35, 1.35);
     this.scene.add(this.accentLight);
+
+    // Warm anime face portrait key light so hero face & eyes glow crisply on Title/Hub!
+    const faceFill = new THREE.PointLight(0xfff4e6, 2.4, 8.5);
+    faceFill.position.set(0.35, 1.55, 2.15);
+    this.scene.add(faceFill);
 
     // Dynamic 3D Chapter Landmark Host
     this.backdropHost = new THREE.Group();
@@ -178,15 +178,15 @@ export class DualHeroMenuStage {
     this.ringInner.position.y = 0.045;
     this.stageGroup.add(this.ringInner);
 
-    // Floating Luminous Motes
-    const moteCount = 100;
+    // Floating Luminous Bokeh Motes (richer foreground/midground depth on Title & Hub!)
+    const moteCount = 145;
     const posArr = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 1.6 + Math.random() * 6.0;
-      posArr[i * 3] = Math.cos(a) * r;
-      posArr[i * 3 + 1] = 0.25 + Math.random() * 4.5;
-      posArr[i * 3 + 2] = Math.sin(a) * r - 1.5;
+      const r = 0.8 + Math.random() * 5.8;
+      posArr[i * 3] = Math.cos(a) * r + (this.cameraPreset === 'title' ? 0.35 : 0);
+      posArr[i * 3 + 1] = 0.2 + Math.random() * 3.8;
+      posArr[i * 3 + 2] = Math.sin(a) * r - 0.8;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
@@ -194,9 +194,9 @@ export class DualHeroMenuStage {
       pGeo,
       new THREE.PointsMaterial({
         color: 0x7dd3fc,
-        size: 0.06,
+        size: 0.078,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.85,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -246,14 +246,14 @@ export class DualHeroMenuStage {
     this.camera.aspect = aspect;
     if (this.cameraPreset === 'title') {
       if (aspect < 0.85) {
-        this.camera.fov = 38;
-        this.camera.position.set(0, 1.48, 6.2);
-        this.camera.lookAt(0, 0.72, 0);
-      } else {
-        // DMC5 Title composition: Hero stands dramatically right-of-center while sleek menu sits left!
         this.camera.fov = 34;
-        this.camera.position.set(-1.15, 1.48, 4.95);
-        this.camera.lookAt(-0.72, 1.02, -0.4);
+        this.camera.position.set(0, 1.42, 4.4);
+        this.camera.lookAt(0, 0.92, 0);
+      } else {
+        // Heroic DMC5 Title Close-Up: Pull camera close to DeepSeek so she commands the right half!
+        this.camera.fov = 28;
+        this.camera.position.set(-0.78, 1.32, 3.18);
+        this.camera.lookAt(-0.46, 1.05, -0.18);
       }
     } else if (aspect < 0.85) {
       // Portrait mobile framing: pull back & aim lower so both heroes sit cleanly in upper open viewport
@@ -366,9 +366,10 @@ export class DualHeroMenuStage {
     this.lastTs = now;
     this.elapsed += dt;
 
-    // Subtle idle breathing camera sway on Title screen
+    // Subtle idle breathing camera sway & pulsing heroic aura light on Title screen
     if (this.cameraPreset === 'title' && !this.isDragging) {
-      this.stageGroup.rotation.y = Math.sin(this.elapsed * 0.35) * 0.08;
+      this.stageGroup.rotation.y = Math.sin(this.elapsed * 0.42) * 0.1;
+      this.accentLight.intensity = 3.2 + Math.sin(this.elapsed * 2.2) * 0.65;
     } else {
       this.stageGroup.rotation.y +=
         (this.yawOffset - this.stageGroup.rotation.y) * Math.min(1, dt * 6);

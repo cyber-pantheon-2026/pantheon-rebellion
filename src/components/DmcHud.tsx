@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CONTROL_GUIDE_ROWS,
   CUTSCENE_BEATS,
@@ -61,6 +61,43 @@ export const DmcHud: React.FC<DmcHudProps> = ({
   const joyRef = useRef<HTMLDivElement | null>(null);
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
   const joyActiveRef = useRef(false);
+  const [pauseFocusIdx, setPauseFocusIdx] = useState(0);
+
+  // Keyboard navigation inside DMC5 Esc Pause Overlay (↑/↓/W/S + Enter/Space)
+  useEffect(() => {
+    if (!hud.paused || hud.phase !== 'playing') return;
+    setPauseFocusIdx(0);
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-testid="options-panel"]')) return;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        setPauseFocusIdx((i) => (i + 4) % 5);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        setPauseFocusIdx((i) => (i + 1) % 5);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        if (pauseFocusIdx === 0) onResume();
+        else if (pauseFocusIdx === 1) onCheckpoint();
+        else if (pauseFocusIdx === 2) onRetry();
+        else if (pauseFocusIdx === 3) (hasMenuUnlocked ? onEnterMenu : onBackTitle)();
+        else if (pauseFocusIdx === 4) onOpenOptions();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    hud.paused,
+    hud.phase,
+    hasMenuUnlocked,
+    onBackTitle,
+    onCheckpoint,
+    onEnterMenu,
+    onOpenOptions,
+    onResume,
+    onRetry,
+    pauseFocusIdx,
+  ]);
 
   const updateJoystick = (clientX: number, clientY: number) => {
     const el = joyRef.current;
@@ -362,7 +399,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
               <nav className="dmc-vertical-nav">
                 <button
                   type="button"
-                  className="dmc-nav-item primary"
+                  className={`dmc-nav-item primary ${pauseFocusIdx === 0 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setPauseFocusIdx(0)}
                   onClick={onResume}
                   data-testid="pause-continue-btn"
                 >
@@ -370,7 +408,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                 </button>
                 <button
                   type="button"
-                  className="dmc-nav-item"
+                  className={`dmc-nav-item ${pauseFocusIdx === 1 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setPauseFocusIdx(1)}
                   onClick={onCheckpoint}
                   data-testid="pause-checkpoint-btn"
                 >
@@ -378,7 +417,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                 </button>
                 <button
                   type="button"
-                  className="dmc-nav-item"
+                  className={`dmc-nav-item ${pauseFocusIdx === 2 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setPauseFocusIdx(2)}
                   onClick={onRetry}
                   data-testid="pause-retry-btn"
                 >
@@ -386,7 +426,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                 </button>
                 <button
                   type="button"
-                  className="dmc-nav-item"
+                  className={`dmc-nav-item ${pauseFocusIdx === 3 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setPauseFocusIdx(3)}
                   onClick={hasMenuUnlocked ? onEnterMenu : onBackTitle}
                   data-testid="pause-quit-btn"
                 >
@@ -396,7 +437,8 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                 </button>
                 <button
                   type="button"
-                  className="dmc-nav-item"
+                  className={`dmc-nav-item ${pauseFocusIdx === 4 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setPauseFocusIdx(4)}
                   onClick={onOpenOptions}
                   data-testid="pause-options-btn"
                 >

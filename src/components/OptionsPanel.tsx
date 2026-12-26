@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CONTROL_GUIDE_ROWS, pickText, UI_TEXT } from '../data/gameData';
 import type { GameSettings, Locale } from '../types/game';
 
@@ -10,6 +10,9 @@ interface OptionsPanelProps {
   onClose: () => void;
 }
 
+const LOCALES: Locale[] = ['zh-TW', 'en', 'ja'];
+const ROW_COUNT = 7;
+
 export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   locale,
   settings,
@@ -17,6 +20,61 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   onChangeSettings,
   onClose,
 }) => {
+  const [focusIdx, setFocusIdx] = useState(0);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        setFocusIdx((i) => (i + ROW_COUNT - 1) % ROW_COUNT);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        setFocusIdx((i) => (i + 1) % ROW_COUNT);
+      } else if (
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyD'
+      ) {
+        e.preventDefault();
+        const dir = e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1;
+        if (focusIdx === 0) onChangeSettings({ showTutorials: !settings.showTutorials });
+        else if (focusIdx === 1) onChangeSettings({ invertCameraX: !settings.invertCameraX });
+        else if (focusIdx === 2) onChangeSettings({ invertCameraY: !settings.invertCameraY });
+        else if (focusIdx === 3) {
+          const next = Math.round(Math.max(0.7, Math.min(1.45, settings.gamma + dir * 0.05)) * 100) / 100;
+          onChangeSettings({ gamma: next });
+        } else if (focusIdx === 4) {
+          const next = Math.round(Math.max(0, Math.min(1, settings.bgmVolume + dir * 0.05)) * 100) / 100;
+          onChangeSettings({ bgmVolume: next });
+        } else if (focusIdx === 5) {
+          const next = Math.round(Math.max(0, Math.min(1, settings.sfxVolume + dir * 0.05)) * 100) / 100;
+          onChangeSettings({ sfxVolume: next });
+        } else if (focusIdx === 6) {
+          const curIdx = LOCALES.indexOf(locale);
+          onChangeLocale(LOCALES[(curIdx + dir + LOCALES.length) % LOCALES.length]);
+        }
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        if (focusIdx === 0) onChangeSettings({ showTutorials: !settings.showTutorials });
+        else if (focusIdx === 1) onChangeSettings({ invertCameraX: !settings.invertCameraX });
+        else if (focusIdx === 2) onChangeSettings({ invertCameraY: !settings.invertCameraY });
+        else if (focusIdx === 6) {
+          const curIdx = LOCALES.indexOf(locale);
+          onChangeLocale(LOCALES[(curIdx + 1) % LOCALES.length]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [focusIdx, locale, onChangeLocale, onChangeSettings, onClose, settings]);
+
   return (
     <div className="dmc-modal-backdrop" data-testid="options-panel">
       <div className="dmc-options-shell">
@@ -31,14 +89,17 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             onClick={onClose}
             data-testid="options-close-btn"
           >
-            ✕ {pickText(UI_TEXT.btnBack, locale)}
+            ESC · {pickText(UI_TEXT.btnBack, locale)}
           </button>
         </header>
 
         <div className="dmc-options-grid">
           {/* LEFT COLUMN: Toggles, Sliders & Language */}
           <div className="dmc-options-col">
-            <div className="dmc-opt-row">
+            <div
+              className={`dmc-opt-row ${focusIdx === 0 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(0)}
+            >
               <span>{pickText(UI_TEXT.optShowTutorials, locale)}</span>
               <button
                 type="button"
@@ -52,7 +113,10 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               </button>
             </div>
 
-            <div className="dmc-opt-row">
+            <div
+              className={`dmc-opt-row ${focusIdx === 1 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(1)}
+            >
               <span>{pickText(UI_TEXT.optInvertCamX, locale)}</span>
               <button
                 type="button"
@@ -66,7 +130,10 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               </button>
             </div>
 
-            <div className="dmc-opt-row">
+            <div
+              className={`dmc-opt-row ${focusIdx === 2 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(2)}
+            >
               <span>{pickText(UI_TEXT.optInvertCamY, locale)}</span>
               <button
                 type="button"
@@ -80,7 +147,10 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               </button>
             </div>
 
-            <label className="dmc-opt-slider">
+            <label
+              className={`dmc-opt-slider ${focusIdx === 3 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(3)}
+            >
               <div className="dmc-opt-slider-head">
                 <span>{pickText(UI_TEXT.optGamma, locale)}</span>
                 <strong>{Math.round(settings.gamma * 100)}%</strong>
@@ -96,7 +166,10 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               />
             </label>
 
-            <label className="dmc-opt-slider">
+            <label
+              className={`dmc-opt-slider ${focusIdx === 4 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(4)}
+            >
               <div className="dmc-opt-slider-head">
                 <span>{pickText(UI_TEXT.optBgmVol, locale)}</span>
                 <strong>{Math.round(settings.bgmVolume * 100)}%</strong>
@@ -112,7 +185,10 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               />
             </label>
 
-            <label className="dmc-opt-slider">
+            <label
+              className={`dmc-opt-slider ${focusIdx === 5 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(5)}
+            >
               <div className="dmc-opt-slider-head">
                 <span>{pickText(UI_TEXT.optSfxVol, locale)}</span>
                 <strong>{Math.round(settings.sfxVolume * 100)}%</strong>
@@ -128,10 +204,13 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               />
             </label>
 
-            <div className="dmc-opt-row">
+            <div
+              className={`dmc-opt-row ${focusIdx === 6 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(6)}
+            >
               <span>{pickText(UI_TEXT.optLanguage, locale)}</span>
               <div className="locale-group">
-                {(['zh-TW', 'en', 'ja'] as Locale[]).map((loc) => (
+                {LOCALES.map((loc) => (
                   <button
                     key={loc}
                     type="button"
