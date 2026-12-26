@@ -15,6 +15,7 @@ export interface WorldAssetBundle {
   heavyMech: LoadedGlbAsset | null;
   woodCrate: LoadedGlbAsset | null;
   woodBarrel: LoadedGlbAsset | null;
+  gateGenerator: LoadedGlbAsset | null;
 }
 
 export interface EnemyVisualHandle {
@@ -44,11 +45,13 @@ export function loadWorldAssetBundle(): Promise<WorldAssetBundle> {
       tryLoadGlb('./assets/models/enemy_heavy_mech.glb'),
       tryLoadGlb('./assets/models/prop_wood_crate.glb'),
       tryLoadGlb('./assets/models/prop_wood_barrel.glb'),
-    ]).then(([droneBot, heavyMech, woodCrate, woodBarrel]) => ({
+      tryLoadGlb('./assets/models/prop_gate_generator.glb'),
+    ]).then(([droneBot, heavyMech, woodCrate, woodBarrel, gateGenerator]) => ({
       droneBot,
       heavyMech,
       woodCrate,
       woodBarrel,
+      gateGenerator,
     }));
   }
   return bundlePromise;
@@ -261,7 +264,7 @@ export function buildDestructiblePropVisual(
         for (const m of mats) {
           upgradeMaterialVisuals(m, {
             surface: 'stone',
-            celStyle: 'environment',
+            pbrLitOnly: true,
             maxAniso,
           });
         }
@@ -334,6 +337,87 @@ export function buildDestructiblePropVisual(
     gem.position.y = 1.02;
     holder.add(trim, trimTop, gem);
   }
+
+  return holder;
+}
+
+/**
+ * Zone 2 Destructible Red-Gate Energy Generator (uses 3D Artist's prop_gate_generator.glb
+ * when present, or a high-detail articulated crimson crystal power pylon fallback!).
+ */
+export function buildGateGeneratorVisual(
+  bundle: WorldAssetBundle | null,
+  maxAniso: number,
+): THREE.Group {
+  const holder = new THREE.Group();
+  const template = bundle?.gateGenerator?.scene;
+  if (template) {
+    const clone = template.clone(true);
+    normalizeModelHeight(clone, 2.35);
+    clone.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          upgradeMaterialVisuals(m, { surface: 'metal', pbrLitOnly: true, maxAniso });
+        }
+      }
+    });
+    holder.add(clone);
+  } else {
+    const metalMaps = getProceduralSurfaceMaps('metal', 2, 2);
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x273244,
+      normalMap: metalMaps.normalMap,
+      roughnessMap: metalMaps.roughnessMap,
+      roughness: 0.32,
+      metalness: 0.85,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0xff2d55,
+      emissive: 0xf43f5e,
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+      metalness: 0.25,
+    });
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 0.42, 8), frameMat);
+    pedestal.position.y = 0.21;
+    pedestal.castShadow = true;
+    pedestal.receiveShadow = true;
+    holder.add(pedestal);
+
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.85, 0.18), frameMat);
+      strut.position.set(Math.cos(ang) * 0.52, 1.12, Math.sin(ang) * 0.52);
+      strut.rotation.y = -ang;
+      strut.castShadow = true;
+      holder.add(strut);
+    }
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), coreMat);
+    core.position.y = 1.28;
+    core.name = 'Generator_Energy_Core';
+    holder.add(core);
+
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.055, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfb7185 }),
+    );
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 1.28;
+    holder.add(halo);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 0.24, 8), frameMat);
+    cap.position.y = 2.12;
+    cap.castShadow = true;
+    holder.add(cap);
+  }
+
+  const beaconLight = new THREE.PointLight(0xf43f5e, 3.2, 9);
+  beaconLight.position.set(0, 1.4, 0);
+  holder.add(beaconLight);
 
   return holder;
 }

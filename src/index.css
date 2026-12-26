@@ -1797,3 +1797,335 @@ body,
     font-size: 16px;
   }
 }
+
+
+/* ==================== V2.3 TIMELINE ALERT, ULTIMATE GAUGE & UNITY DEBUG INSPECTOR ==================== */
+.cutscene-hud.is-red-alert {
+  box-shadow: inset 0 0 110px rgba(244, 63, 94, 0.55);
+  animation: sirenPulse 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes sirenPulse {
+  from {
+    box-shadow: inset 0 0 70px rgba(244, 63, 94, 0.32);
+  }
+  to {
+    box-shadow: inset 0 0 150px rgba(244, 63, 94, 0.72);
+  }
+}
+
+.cutscene-siren-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 22px;
+  border-radius: 999px;
+  background: rgba(190, 18, 60, 0.88);
+  border: 1px solid rgba(253, 164, 175, 0.75);
+  color: #fff1f2;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.65);
+}
+
+.cutscene-timeline-track {
+  height: 4px;
+  width: 100%;
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 10px 0 8px;
+}
+
+.cutscene-timeline-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #f43f5e, #38bdf8);
+  transition: width 0.12s linear;
+}
+
+.cutscene-auto-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #fbbf24;
+}
+
+.cutscene-skip-hint {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+/* [L] Charge Ultimate Gauge */
+.dmc-ult-bar {
+  margin-top: 6px;
+  width: 268px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 17, 32, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  backdrop-filter: blur(8px);
+}
+
+.dmc-ult-bar.is-ready {
+  border-color: #fde047;
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.45);
+}
+
+.dmc-ult-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+
+.dmc-ult-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  overflow: hidden;
+}
+
+.dmc-ult-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fb7185, #fde047);
+  transition: width 0.15s ease-out;
+}
+
+.dmc-ring-btn.ult.is-ready {
+  filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.92));
+  transform: scale(1.08);
+}
+
+/* Zone 2 Gate Generator HP Bar */
+.dmc-gen-bar {
+  margin-top: 6px;
+  width: 268px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(36, 12, 22, 0.82);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+}
+
+.dmc-gen-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fda4af;
+  margin-bottom: 4px;
+}
+
+.dmc-gen-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  overflow: hidden;
+}
+
+.dmc-gen-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+  transition: width 0.12s ease-out;
+}
+
+/* Unity-Style F3 Debug Inspector */
+.unity-debug-panel {
+  position: fixed;
+  top: 96px;
+  right: 18px;
+  width: 282px;
+  z-index: 65;
+  background: rgba(17, 20, 29, 0.92);
+  border: 1px solid rgba(100, 116, 139, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.unity-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  background: rgba(30, 36, 52, 0.95);
+  border-bottom: 1px solid rgba(100, 116, 139, 0.4);
+}
+
+.unity-debug-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.unity-debug-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.unity-debug-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 5px;
+}
+
+.unity-debug-close:hover {
+  color: #fff;
+}
+
+.unity-debug-section {
+  padding: 9px 11px;
+  border-bottom: 1px solid rgba(71, 85, 105, 0.35);
+}
+
+.unity-debug-section:last-child {
+  border-bottom: none;
+}
+
+.unity-debug-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.unity-debug-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.unity-stat {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(30, 41, 59, 0.72);
+}
+
+.unity-stat span {
+  color: #94a3b8;
+}
+
+.unity-stat strong {
+  color: #38bdf8;
+}
+
+.unity-debug-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: #cbd5e1;
+  font-size: 10px;
+}
+
+.unity-toggle-btn {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(100, 116, 139, 0.5);
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.unity-toggle-btn.is-on {
+  border-color: #22d3ee;
+  background: rgba(8, 145, 178, 0.35);
+  color: #ecfeff;
+}
+
+.unity-legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.unity-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.unity-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.unity-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.unity-mode-btn {
+  padding: 5px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  background: rgba(30, 41, 59, 0.65);
+  color: #cbd5e1;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 10.5px;
+}
+
+.unity-mode-btn:last-child {
+  grid-column: span 2;
+}
+
+.unity-mode-btn.active {
+  border-color: #f59e0b;
+  background: rgba(217, 119, 6, 0.32);
+  color: #fef3c7;
+  font-weight: 700;
+}
+
+.unity-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 5px;
+}
+
+.unity-mini-btn {
+  padding: 5px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 10px;
+}
+
+.unity-mini-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}

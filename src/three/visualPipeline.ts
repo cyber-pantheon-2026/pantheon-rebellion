@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import {
   BloomEffect,
+  BrightnessContrastEffect,
   EffectComposer,
   EffectPass,
+  HueSaturationEffect,
   RenderPass,
   ToneMappingEffect,
   ToneMappingMode,
@@ -156,6 +158,7 @@ export function upgradeMaterialVisuals(
     rimColorHex?: number;
     rimStrength?: number;
     celStyle?: CelShaderStyle;
+    pbrLitOnly?: boolean;
     maxAniso?: number;
   } = {},
 ): void {
@@ -163,10 +166,15 @@ export function upgradeMaterialVisuals(
     return;
   }
   const std = mat;
-  const aniso = Math.min(8, opts.maxAniso ?? 4);
-  if (std.map) {
-    std.map.anisotropy = aniso;
-    std.map.needsUpdate = true;
+  const aniso = Math.max(4, Math.min(16, opts.maxAniso ?? 8));
+  for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
+    if (tex) {
+      tex.anisotropy = aniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+    }
   }
   if (!std.normalMap && opts.surface) {
     const rep = opts.repeat ?? 2;
@@ -181,27 +189,36 @@ export function upgradeMaterialVisuals(
     std.needsUpdate = true;
   }
   if (typeof std.envMapIntensity === 'number') {
-    std.envMapIntensity = Math.max(std.envMapIntensity, opts.celStyle === 'character' ? 1.15 : 1.0);
+    std.envMapIntensity = opts.pbrLitOnly
+      ? Math.max(0.85, Math.min(1.25, std.envMapIntensity || 1.05))
+      : Math.max(std.envMapIntensity, opts.celStyle === 'character' ? 1.15 : 1.0);
   }
-  if (typeof std.roughness === 'number' && std.roughness > 0.88) {
-    std.roughness = 0.68;
+  if (typeof std.roughness === 'number' && std.roughness > 0.92 && !opts.pbrLitOnly) {
+    std.roughness = 0.72;
+  }
+
+  // Pure Lit PBR environment mode: let sunset directional light, shadows, and local CubeCamera Reflection Probe drive shading!
+  if (opts.pbrLitOnly) {
+    std.needsUpdate = true;
+    return;
   }
 
   const style = opts.celStyle ?? (opts.rimColorHex !== undefined ? 'character' : undefined);
   if (style && !std.userData.__primoToonPatched) {
     std.userData.__primoToonPatched = true;
-    const rimCol = new THREE.Color(opts.rimColorHex ?? 0x7dd3fc);
+    const rimCol = new THREE.Color(opts.rimColorHex ?? 0xffc88a);
     const rimStr =
       opts.rimStrength ?? (style === 'character' ? 0.56 : style === 'mech' ? 0.62 : 0.14);
-    const celMix = style === 'character' ? 0.42 : style === 'mech' ? 0.28 : 0.18;
+    const celMix = style === 'character' ? 0.38 : style === 'mech' ? 0.28 : 0.18;
     const specBoost = style === 'character' ? 0.24 : style === 'mech' ? 0.34 : 0.08;
     const shadowTint =
       style === 'character'
-        ? new THREE.Color(0x6d7bb8)
+        ? new THREE.Color(0x696498)
         : style === 'mech'
-          ? new THREE.Color(0x4b5c80)
-          : new THREE.Color(0x7c8cb2);
-    const keyDir = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
+          ? new THREE.Color(0x4b557a)
+          : new THREE.Color(0x6d749c);
+    // Matches Golden-Hour Sunset key sun angled from right (+X)
+    const keyDir = new THREE.Vector3(0.82, 0.44, 0.36).normalize();
 
     const prevCompile = std.onBeforeCompile;
     std.onBeforeCompile = (shader, renderer) => {
@@ -393,19 +410,27 @@ export function createSafePostPipeline(
     const renderPass = new RenderPass(scene, camera);
     const bloom = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.84,
-      luminanceSmoothing: 0.26,
-      intensity: 0.48,
+      luminanceThreshold: 0.78,
+      luminanceSmoothing: 0.24,
+      intensity: 0.56,
+    });
+    const colorGrade = new BrightnessContrastEffect({
+      brightness: -0.02,
+      contrast: 0.09,
+    });
+    const saturation = new HueSaturationEffect({
+      hue: 0.015,
+      saturation: 0.1,
     });
     const vignette = new VignetteEffect({
       eskil: false,
-      offset: 0.38,
-      darkness: 0.36,
+      offset: 0.36,
+      darkness: 0.42,
     });
     const toneMapping = new ToneMappingEffect({
       mode: ToneMappingMode.ACES_FILMIC,
     });
-    const effectPass = new EffectPass(camera, bloom, vignette, toneMapping);
+    const effectPass = new EffectPass(camera, bloom, colorGrade, saturation, vignette, toneMapping);
     composer.addPass(renderPass);
     composer.addPass(effectPass);
 

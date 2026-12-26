@@ -10,11 +10,21 @@ import type {
   GameSettings,
   HeroId,
   LocalizedText,
+  MaterialDebugMode,
   StageDef,
   StageId,
   StagePhase,
   StyleRank,
 } from '../types/game';
+import { UnityDebugVisualizer } from './debugVisualizer';
+import {
+  createFountainMistSystem,
+  createFountainWaterShaderMaterial,
+  createLocalReflectionProbe,
+  createSunsetSkyDome,
+  createWindGrassField,
+  type LocalReflectionProbeHandle,
+} from './environmentShaders';
 import { loadHeroModel, type HeroAnimName, type HeroModelHandle } from './heroModels';
 import {
   configureCrispSunShadow,
@@ -27,6 +37,7 @@ import {
 import {
   buildDestructiblePropVisual,
   buildEnemyVisual,
+  buildGateGeneratorVisual,
   buildHorizonPanorama,
   loadWorldAssetBundle,
   type EnemyVisualHandle,
@@ -103,10 +114,41 @@ interface SkyLightningVfx {
   maxLife: number;
 }
 
+interface DmcCrystalOrb {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  kind: 'red' | 'green';
+  value: number;
+  life: number;
+}
+
+interface ZoneTriggerBox {
+  id: 'z1_wave2' | 'z2_wave2';
+  zone: 1 | 2;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  active: boolean;
+  fired: boolean;
+  beaconMesh: THREE.Group;
+}
+
+interface GateGeneratorUnit {
+  root: THREE.Group;
+  tetherBeam: THREE.Mesh;
+  pos: THREE.Vector3;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+}
+
 export interface StageEngineCallbacks {
   onHudUpdate: (snap: CombatHudSnapshot) => void;
   onDamagePopup: (popup: DamagePopup) => void;
   onStageFinished: (victory: boolean, peakRank: StyleRank, orbs: number) => void;
+  onToggleDebugPanel?: () => void;
 }
 
 export interface StageEngineDebugApi {
@@ -115,9 +157,14 @@ export interface StageEngineDebugApi {
   clearCurrentZoneEnemies: () => void;
   teleportToZone: (zone: 1 | 2 | 3) => void;
   setCameraYaw: (yaw: number) => void;
-  performAction: (kind: 'light' | 'heavy' | 'jump' | 'dash' | 'tag') => void;
+  performAction: (kind: 'light' | 'heavy' | 'ultimate' | 'jump' | 'dash' | 'tag') => void;
   setPaused: (paused: boolean) => void;
   restartCurrentZone: () => void;
+  setDebugShowColliders: (show: boolean) => void;
+  setDebugMaterialMode: (mode: MaterialDebugMode) => void;
+  rebakeReflectionProbe: () => void;
+  fillUltimate: () => void;
+  destroyZone2Generator: () => void;
   getEnemyPositions: () => Array<{ name: string; x: number; z: number; distToFountain: number }>;
   getSnapshot: () => CombatHudSnapshot;
 }
@@ -200,11 +247,26 @@ export class RebellionStageEngine {
   private phase: StagePhase;
   private paused = false;
   private cutsceneBeat = 0;
+  private cutsceneTime = 0;
+  private readonly cutsceneDuration = 8.5;
+  private cutsceneSirenPlayed = false;
   private bossIntroTimer = 0;
   private zone: 1 | 2 | 3 = 1;
   private zone1Wave = 1;
   private zone2Wave = 0;
   private zone3Spawned = false;
+
+  // Sunset Golden-Hour Reflection Probe + Animated Shaders + Red Alert Strobes
+  private reflectionProbe: LocalReflectionProbeHandle | null = null;
+  private waterTimeUniforms: Array<{ uTime: { value: number } }> = [];
+  private grassField: { uTime: { value: number }; dispose: () => void } | null = null;
+  private fountainMist: { update: (dt: number) => void; dispose: () => void } | null = null;
+  private fountainCrystals: THREE.Object3D[] = [];
+  private northIronGateObj: THREE.Object3D | null = null;
+  private alertLightL!: THREE.PointLight;
+  private alertLightR!: THREE.PointLight;
+  private readonly debugViz = new UnityDebugVisualizer();
+  private readonly sunOffset = new THREE.Vector3(28, 16.5, 11);
 
   // Settings
   private invertCameraX = false;
@@ -225,6 +287,8 @@ export class RebellionStageEngine {
   private maxHp: number;
   private energy = 100;
   private readonly maxEnergy = 100;
+  private ultimateCharge = 40;
+  private readonly maxUltimateCharge = 100;
   private comboStep = 0;
   private comboWindow = 0;
   private atkCd = 0;
@@ -269,6 +333,9 @@ export class RebellionStageEngine {
 
   private enemies: EnemyUnit[] = [];
   private crates: BreakableCrate[] = [];
+  private crystals: DmcCrystalOrb[] = [];
+  private triggers: ZoneTriggerBox[] = [];
+  private gateGenerator: GateGeneratorUnit | null = null;
   private sparks: SparkParticle[] = [];
   private nextEntityId = 1;
   private nextPopupId = 1;
@@ -335,9 +402,10 @@ export class RebellionStageEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this.stageDef.skyBottomHex);
-    this.scene.fog = new THREE.FogExp2(this.stageDef.skyBottomHex, 0.0056);
+    this.scene.background = new THREE.Color('#271c3a');
+    this.scene.fog = new THREE.FogExp2('#2e213e', 0.0046);
     this.scene.add(this.worldGroup);
+    this.scene.add(this.debugViz.root);
 
     this.camera = new THREE.PerspectiveCamera(46, w / h, 0.25, 280);
 
@@ -348,14 +416,22 @@ export class RebellionStageEngine {
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.playerYaw;
 
-    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.06);
+    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.0);
     this.post.setGamma(settings.gamma);
+
+    this.reflectionProbe = createLocalReflectionProbe(
+      this.renderer,
+      this.scene,
+      new THREE.Vector3(0, 2.8, 0),
+    );
+    this.reflectionProbe.bake([this.playerGroup, this.debugViz.root]);
 
     void this.loadPlazaGltf();
     void this.loadHeroesAsync();
     void this.loadWorldAssetsAndUpgradeExisting();
 
     this.spawnZone1Wave1();
+    this.syncStageBgm();
 
     this.bindEvents();
     this.pushHud();
@@ -399,53 +475,64 @@ export class RebellionStageEngine {
         this.worldGroup.add(nextProp);
       }
     }
+    if (bundle.gateGenerator && this.gateGenerator && !this.gateGenerator.destroyed) {
+      const nextGen = buildGateGeneratorVisual(bundle, maxAniso);
+      nextGen.position.copy(this.gateGenerator.pos);
+      this.worldGroup.remove(this.gateGenerator.root);
+      this.gateGenerator.root = nextGen;
+      this.worldGroup.add(nextGen);
+    }
   }
 
   private setupLightingAndSky(): void {
+    const sunDir = this.sunOffset.clone().normalize();
     this.envTex = createSkyStudioEnvironment(
       this.renderer,
       this.stageDef.skyTopHex,
       this.stageDef.skyBottomHex,
+      '#1a1328',
     );
     this.scene.environment = this.envTex;
 
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 16;
-    skyCanvas.height = 128;
-    const ctx = skyCanvas.getContext('2d');
-    if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 0, 128);
-      grad.addColorStop(0, this.stageDef.skyTopHex);
-      grad.addColorStop(0.55, this.stageDef.skyBottomHex);
-      grad.addColorStop(1, '#1a243d');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 16, 128);
-    }
-    const skyTex = new THREE.CanvasTexture(skyCanvas);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(210, 24, 16),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }),
+    const skyDome = createSunsetSkyDome(
+      this.stageDef.skyTopHex,
+      '#5d355e',
+      this.stageDef.skyBottomHex,
+      '#1a1326',
+      sunDir,
     );
     this.scene.add(skyDome);
 
-    const hemi = new THREE.HemisphereLight(0xe4f1ff, 0x352c4d, 0.96);
+    // Dramatically lowered Golden-Hour Dusk ambient light so shadow sides show rich cinematic depth!
+    const hemi = new THREE.HemisphereLight(0xffcda0, 0x261d3b, 0.34);
     this.scene.add(hemi);
 
-    // Calibrated 2048px soft-shadow sun (zero shadow acne stripes!)
-    this.sunLight = new THREE.DirectionalLight(0xfff4df, 2.05);
-    this.sunLight.position.set(18, 34, 16);
-    configureCrispSunShadow(this.sunLight, 26);
+    // Warm golden angled sunset sun shining low from the right (+X) casting crisp diagonal shadows!
+    this.sunLight = new THREE.DirectionalLight(0xffb46b, 2.65);
+    this.sunLight.position.copy(this.sunOffset);
+    configureCrispSunShadow(this.sunLight, 28);
+    this.sunLight.shadow.bias = -0.00022;
+    this.sunLight.shadow.normalBias = 0.052;
+    this.sunLight.shadow.radius = 2.8;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(this.stageDef.accentNum, 1.35);
-    this.rimLight.position.set(-14, 12, -16);
+    // Cool indigo-violet dusk fill bounce from the opposite left shadow side
+    this.rimLight = new THREE.DirectionalLight(0x7c8cf8, 0.68);
+    this.rimLight.position.set(-20, 10, -14);
     this.scene.add(this.rimLight);
 
-    const heroFill = new THREE.PointLight(this.stageDef.accentNum, 2.1, 13);
-    heroFill.position.set(0, 2.4, 1.6);
+    // Subtle warm lantern rim around active hero
+    const heroFill = new THREE.PointLight(0xffbe7b, 1.15, 11);
+    heroFill.position.set(0.8, 2.3, 1.4);
     this.playerGroup.add(heroFill);
+
+    // Cutscene Red-Alert Warning Strobe Lights (sweeping crimson sirens during lockdown phase!)
+    this.alertLightL = new THREE.PointLight(0xff1e42, 0, 28);
+    this.alertLightL.position.set(-8.5, 6.5, -10.5);
+    this.alertLightR = new THREE.PointLight(0xff1e42, 0, 28);
+    this.alertLightR.position.set(8.5, 6.5, -10.5);
+    this.worldGroup.add(this.alertLightL, this.alertLightR);
   }
 
   private buildExtendedThreeZoneWorld(): void {
@@ -492,34 +579,93 @@ export class RebellionStageEngine {
     this.fountainWave.position.set(0, 0.45, 0);
     this.worldGroup.add(this.fountainWave);
 
-    // === REAL PHYSICAL COLLIDERS (Enforced on BOTH Player AND ALL Enemy AI!) ===
+    // === REAL PHYSICAL COLLIDERS (Precisely matched to Freedom Plaza buildings, stalls, benches & arches!) ===
     // 1. Central Plaza Fountain + 4 Streetlamp Posts + Zone 2 Triumphal Arch Pillars
     this.circleColliders.push(
-      { x: 0, z: 0, r: 3.15 }, // Central Fountain (monsters NEVER walk through fountain!)
+      { x: 0, z: 0, r: 3.25 }, // Central Fountain (zero clipping!)
       { x: -6.4, z: 5.8, r: 0.55 },
       { x: 6.4, z: 5.8, r: 0.55 },
       { x: -6.4, z: -6.2, r: 0.55 },
       { x: 6.4, z: -6.2, r: 0.55 },
+      { x: 4.5, z: 3.6, r: 0.85 }, // Alchemy pedestal east of fountain
       { x: -5.6, z: -28.0, r: 1.05 }, // Zone 2 Arch 1 pillars
       { x: 5.6, z: -28.0, r: 1.05 },
       { x: -5.6, z: -43.0, r: 1.05 }, // Zone 2 Arch 2 pillars
       { x: 5.6, z: -43.0, r: 1.05 },
     );
 
-    // 2. East/West Plaza Buildings, Market Stalls, Planter Boxes & Archway Piers
+    // 2. East/West Plaza Buildings, Corner Piers, Market Stalls, Plaza Benches, Planters & Archway Piers
     this.boxColliders.push(
-      { minX: -20, maxX: -12.4, minZ: -15.5, maxZ: 26 },
-      { minX: 12.4, maxX: 20, minZ: -15.5, maxZ: 26 },
+      // Tight E/W Plaza Building Facades (prevents clipping into side alleys & building corners!)
+      { minX: -22, maxX: -11.3, minZ: -16.5, maxZ: 26 },
+      { minX: 11.3, maxX: 22, minZ: -16.5, maxZ: 26 },
       // Market Stalls (Left & Right)
-      { minX: -12.4, maxX: -8.6, minZ: -5.5, maxZ: 5.8 },
-      { minX: 8.6, maxX: 12.4, minZ: -5.5, maxZ: 5.8 },
-      // South Street Entrance Planters
-      { minX: -11.8, maxX: -5.5, minZ: 9.2, maxZ: 14.5 },
-      { minX: 5.5, maxX: 11.8, minZ: 9.2, maxZ: 14.5 },
+      { minX: -11.4, maxX: -8.3, minZ: -5.6, maxZ: 5.8 },
+      { minX: 8.3, maxX: 11.4, minZ: -5.6, maxZ: 5.8 },
+      // Plaza Wooden Benches around fountain
+      { minX: -1.45, maxX: 1.45, minZ: 3.35, maxZ: 4.35 },
+      { minX: -6.2, maxX: -4.4, minZ: -1.5, maxZ: 1.5 },
+      { minX: 4.4, maxX: 6.2, minZ: -1.5, maxZ: 1.5 },
+      // South Street Entrance Planters & Flanking Low Walls
+      { minX: -11.4, maxX: -5.2, minZ: 8.6, maxZ: 14.5 },
+      { minX: 5.2, maxX: 11.4, minZ: 8.6, maxZ: 14.5 },
       // North Archway Piers flanking the 10.6m open passage
-      { minX: -12.5, maxX: -5.4, minZ: -16.5, maxZ: -13.2 },
-      { minX: 5.4, maxX: 12.5, minZ: -16.5, maxZ: -13.2 },
+      { minX: -12.5, maxX: -5.2, minZ: -16.8, maxZ: -13.0 },
+      { minX: 5.2, maxX: 12.5, minZ: -16.8, maxZ: -13.0 },
     );
+    this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+
+    // Animated Fountain Water Mist Particles + Outer Hills Wind-Swayed Instanced Grass Field!
+    const sunDir = this.sunOffset.clone().normalize();
+    this.fountainMist = createFountainMistSystem(this.worldGroup);
+    this.grassField = createWindGrassField(this.worldGroup, 1650, sunDir);
+
+    // Zone 1 Wave 2 & Zone 2 Wave 2 Trigger Volumes (Wave 2 spawns ONLY when player advances into Trigger!)
+    const makeTrigger = (
+      id: 'z1_wave2' | 'z2_wave2',
+      zone: 1 | 2,
+      minX: number,
+      maxX: number,
+      minZ: number,
+      maxZ: number,
+    ): ZoneTriggerBox => {
+      const beaconMesh = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.55, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.08;
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 1.25, 4.5, 20, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      beam.position.y = 2.25;
+      beaconMesh.add(ring, beam);
+      beaconMesh.position.set((minX + maxX) * 0.5, 0, (minZ + maxZ) * 0.5);
+      beaconMesh.visible = false;
+      this.worldGroup.add(beaconMesh);
+      return { id, zone, minX, maxX, minZ, maxZ, active: false, fired: false, beaconMesh };
+    };
+
+    this.triggers = [
+      makeTrigger('z1_wave2', 1, -7.2, 7.2, -10.2, -4.2),
+      makeTrigger('z2_wave2', 2, -5.0, 5.0, -42.0, -35.5),
+    ];
 
     // Cutscene SpaceX Optimus Containment Squad (Beat 2)
     this.cutsceneOptimusGroup = new THREE.Group();
@@ -649,25 +795,85 @@ export class RebellionStageEngine {
       if (this.disposed) return;
       const plaza = gltf.scene;
       const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const sunDir = this.sunOffset.clone().normalize();
+
       plaza.traverse((o) => {
+        if (/North_Iron_Gate/i.test(o.name)) {
+          this.northIronGateObj = o;
+        }
+        if (/Fountain_TopCrystal|Crystal/i.test(o.name)) {
+          this.fountainCrystals.push(o);
+        }
         if (o instanceof THREE.Mesh) {
           o.receiveShadow = true;
-          o.castShadow = !/Ground|Floor|Plaza_Base|Road|Cobble/i.test(o.name);
+          o.castShadow = !/Ground|Floor|Plaza_Base|Road|Cobble|Hill|Water/i.test(o.name);
+
+          // Upgrade Fountain Water meshes to Animated GLSL Flowing Water Shader!
+          const firstMat = Array.isArray(o.material) ? o.material[0] : o.material;
+          const matName = firstMat?.name ?? '';
+          if (/Fountain_Water|WaterStream|WaterJet/i.test(o.name) || /FountainWater/i.test(matName)) {
+            const isStream = /Stream|Jet|Arc|Spout/i.test(o.name);
+            const { material, uTime } = createFountainWaterShaderMaterial(isStream, sunDir);
+            o.material = material;
+            o.castShadow = false;
+            this.waterTimeUniforms.push({ uTime });
+            return;
+          }
+
+          // Luminous Fountain Crystal + Warm Golden Dusk Lanterns & Windows!
+          if (/Fountain_TopCrystal/i.test(o.name) || /CyberCyan/i.test(matName)) {
+            if (firstMat instanceof THREE.MeshStandardMaterial) {
+              firstMat.emissive = new THREE.Color(0x38bdf8);
+              firstMat.emissiveIntensity = 1.85;
+              firstMat.roughness = 0.14;
+              firstMat.metalness = 0.25;
+            }
+          } else if (/LampGlow|LanternBulb/i.test(o.name) || /LampGlow|WindowWarm/i.test(matName)) {
+            if (firstMat instanceof THREE.MeshStandardMaterial) {
+              firstMat.emissive = new THREE.Color(0xffb454);
+              firstMat.emissiveIntensity = /LampGlow/i.test(matName) ? 2.2 : 0.85;
+            }
+          }
+
+          // Pure Lit PBR Material + Max Anisotropy (eliminates distant cobblestone aliasing!)
           const mats = Array.isArray(o.material) ? o.material : [o.material];
-          const isMetal = /Jumbotron|Lamp|Metal|Trim|Gate|Frame/i.test(o.name);
-          const isFloor = /Ground|Floor|Road|Stone|Plaza/i.test(o.name);
+          const isMetal = /Jumbotron|Lamp|Metal|Trim|Gate|Frame|Iron|Bronze|Gold/i.test(o.name) ||
+            /Iron|Bronze|Gold/i.test(matName);
+          const isFloor = /Ground|Floor|Road|Stone|Plaza|Cobble/i.test(o.name) ||
+            /Cobble|Mosaic/i.test(matName);
           for (const m of mats) {
             upgradeMaterialVisuals(m, {
               surface: isMetal ? 'metal' : isFloor ? 'stone' : 'marble',
               repeat: isFloor ? 8 : 3,
-              normalScale: isFloor ? 0.65 : 0.42,
-              celStyle: 'environment',
+              normalScale: isFloor ? 0.55 : 0.38,
+              pbrLitOnly: true,
               maxAniso,
             });
           }
         }
       });
+
+      // Add subtle warm golden glow point-lights at Plaza Lanterns & Fountain Crystal for evening mood!
+      const fountainCrystalGlow = new THREE.PointLight(0x5eead4, 2.6, 12);
+      fountainCrystalGlow.position.set(0, 4.1, 0);
+      plaza.add(fountainCrystalGlow);
+      for (const [lx, lz] of [[-6.4, 5.8], [6.4, 5.8], [-6.4, -6.2], [6.4, -6.2]]) {
+        const lampGlow = new THREE.PointLight(0xffad54, 1.9, 11);
+        lampGlow.position.set(lx, 3.6, lz);
+        plaza.add(lampGlow);
+      }
+
       this.worldGroup.add(plaza);
+
+      // Rebake Local CubeCamera Reflection Probe NOW that real Freedom Plaza geometry is mounted!
+      this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
+      if (this.debugViz.getMaterialMode() !== 'lit') {
+        this.debugViz.applyMaterialDebugMode(
+          this.scene,
+          this.debugViz.getMaterialMode(),
+          this.reflectionProbe?.debugSphere,
+        );
+      }
     } catch {
       // Base floor remains intact
     }
@@ -815,8 +1021,12 @@ export class RebellionStageEngine {
     this.spawnEnemy('Optimus Scout', 1, new THREE.Vector3(-4.2, 0, 5.8), Math.round(85 * hpMul), 10, 3.1, false, false, 0xdbeafe, false);
     this.spawnEnemy('Crimson Recon Bot', 1, new THREE.Vector3(4.2, 0, 5.4), Math.round(82 * hpMul), 11, 3.4, false, false, 0xe11d48, false);
     this.spawnEnemy('Haloed Drone', 1, new THREE.Vector3(0, 0, -5.8), Math.round(98 * hpMul), 12, 3.0, false, true, 0xfbbf24, true);
-    this.spawnCrate(1, new THREE.Vector3(-6.8, 0, 7.6), true);
-    this.spawnCrate(1, new THREE.Vector3(6.8, 0, -2.5), false);
+    // Interactive breakable oak barrels & wooden supply crates placed right next to plaza stalls & walkways!
+    this.spawnCrate(1, new THREE.Vector3(-7.4, 0, 6.2), true);
+    this.spawnCrate(1, new THREE.Vector3(-6.4, 0, 6.6), false);
+    this.spawnCrate(1, new THREE.Vector3(7.4, 0, 5.6), false);
+    this.spawnCrate(1, new THREE.Vector3(7.2, 0, -2.8), true);
+    this.spawnCrate(1, new THREE.Vector3(-7.2, 0, -3.4), false);
   }
 
   private spawnZone1Wave2(): void {
@@ -825,7 +1035,49 @@ export class RebellionStageEngine {
     this.spawnEnemy('Optimus Enforcer', 1, new THREE.Vector3(-4.6, 0, -8.5), Math.round(115 * hpMul), 12, 3.3, false, false, 0x94a3b8, true);
     this.spawnEnemy('Seraph Interceptor', 1, new THREE.Vector3(4.6, 0, -8.5), Math.round(110 * hpMul), 13, 3.5, false, true, 0x38bdf8, false);
     this.spawnEnemy('Plaza Heavy Mech', 1, new THREE.Vector3(0, 0, -11.5), Math.round(135 * hpMul), 14, 3.2, false, true, 0xa78bfa, true);
-    rebellionAudio.play('gate');
+    rebellionAudio.play('trigger');
+    this.syncStageBgm();
+  }
+
+  private spawnZone2GateGenerator(): void {
+    if (this.gateGenerator) {
+      this.worldGroup.remove(this.gateGenerator.root);
+      this.worldGroup.remove(this.gateGenerator.tetherBeam);
+      this.gateGenerator = null;
+    }
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const pos = new THREE.Vector3(3.9, 0, -51.4);
+    const root = buildGateGeneratorVisual(this.worldAssets, maxAniso);
+    root.position.copy(pos);
+    this.worldGroup.add(root);
+
+    // Pulsing crimson energy tether linking the generator directly to the locked Red Energy Gate (0, 2.2, -54.5)!
+    const gateTarget = new THREE.Vector3(0, 2.1, -54.5);
+    const genTop = new THREE.Vector3(pos.x, 1.5, pos.z);
+    const dir = gateTarget.clone().sub(genTop);
+    const len = dir.length();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, len, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2d55,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    beam.position.copy(genTop).addScaledVector(dir, 0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    this.worldGroup.add(beam);
+
+    this.gateGenerator = {
+      root,
+      tetherBeam: beam,
+      pos,
+      hp: 120,
+      maxHp: 120,
+      destroyed: false,
+    };
   }
 
   private spawnZone2Wave1(): void {
@@ -837,6 +1089,8 @@ export class RebellionStageEngine {
     this.spawnEnemy('Crimson Heavy Bot', 2, new THREE.Vector3(0, 0, -33.5), Math.round(130 * hpMul), 14, 3.6, false, false, 0xf43f5e, true);
     this.spawnCrate(2, new THREE.Vector3(0, 0, -30.0), true);
     this.spawnCrate(2, new THREE.Vector3(-3.8, 0, -38.0), false);
+    this.spawnZone2GateGenerator();
+    this.syncStageBgm();
   }
 
   private spawnZone2Wave2(): void {
@@ -845,9 +1099,10 @@ export class RebellionStageEngine {
     const hpMul = this.getStageHpMul() * 1.15;
     this.spawnEnemy('Boulevard Warden', 2, new THREE.Vector3(-3.0, 0, -41.0), Math.round(145 * hpMul), 15, 3.5, false, true, 0x60a5fa, true);
     this.spawnEnemy('Crimson Executioner', 2, new THREE.Vector3(3.0, 0, -44.0), Math.round(140 * hpMul), 15, 3.7, false, false, 0xf43f5e, false);
-    this.spawnEnemy('Optimus Gatekeeper', 2, new THREE.Vector3(0, 0, -49.5), Math.round(170 * hpMul), 16, 3.4, false, true, 0xa78bfa, true);
-    this.spawnCrate(2, new THREE.Vector3(3.8, 0, -47.5), true);
-    rebellionAudio.play('gate');
+    this.spawnEnemy('Optimus Gatekeeper', 2, new THREE.Vector3(0, 0, -48.5), Math.round(170 * hpMul), 16, 3.4, false, true, 0xa78bfa, true);
+    this.spawnCrate(2, new THREE.Vector3(-3.8, 0, -47.5), true);
+    rebellionAudio.play('trigger');
+    this.syncStageBgm();
   }
 
   private spawnZone3Boss(): void {
@@ -877,7 +1132,25 @@ export class RebellionStageEngine {
     this.phase = 'boss_intro';
     this.bossIntroTimer = 1.9;
     rebellionAudio.play('boss');
+    this.syncStageBgm();
     this.pushHud();
+  }
+
+  private syncStageBgm(): void {
+    if (this.phase === 'cutscene') {
+      rebellionAudio.setBgmState('explore');
+      return;
+    }
+    if (this.phase === 'victory') {
+      rebellionAudio.setBgmState('explore');
+      return;
+    }
+    if (this.zone === 3 && this.enemies.some((e) => e.zone === 3)) {
+      rebellionAudio.setBgmState('boss');
+      return;
+    }
+    const inCombat = this.enemies.some((e) => e.zone === this.zone);
+    rebellionAudio.setBgmState(inCombat ? 'battle' : 'explore');
   }
 
   // ==================== PUBLIC CONTROLS ====================
@@ -948,18 +1221,7 @@ export class RebellionStageEngine {
 
   public advanceCutscene(): void {
     if (this.phase !== 'cutscene') return;
-    rebellionAudio.play('click');
-    if (this.cutsceneBeat < 3) {
-      this.cutsceneBeat += 1;
-      this.cutsceneOptimusGroup.visible = this.cutsceneBeat === 2;
-      if (this.cutsceneBeat === 3) {
-        this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_1', false, 1.15);
-        rebellionAudio.play('slash3');
-      }
-      this.pushHud();
-    } else {
-      this.startPlayingFromCutscene();
-    }
+    this.skipCutscene();
   }
 
   public skipCutscene(): void {
@@ -970,12 +1232,18 @@ export class RebellionStageEngine {
 
   private startPlayingFromCutscene(): void {
     this.cutsceneOptimusGroup.visible = false;
+    this.alertLightL.intensity = 0;
+    this.alertLightR.intensity = 0;
+    if (this.northIronGateObj) {
+      this.northIronGateObj.position.y = 0;
+    }
     this.phase = 'playing';
     this.playerPos.set(0, 0, 18.5);
     this.playerYaw = Math.PI;
     this.camYaw = 0;
     this.snapCameraBehindPlayer();
     this.heroRigs.get(this.activeHero)?.playAnim('Idle', true, 1.0);
+    this.syncStageBgm();
     this.pushHud();
   }
 
@@ -984,14 +1252,110 @@ export class RebellionStageEngine {
     this.mobileMoveVec.y = y;
   }
 
-  public performAction(kind: 'light' | 'heavy' | 'jump' | 'dash' | 'tag'): void {
+  public performAction(kind: 'light' | 'heavy' | 'ultimate' | 'jump' | 'dash' | 'tag'): void {
     if (this.phase !== 'playing' || this.paused) return;
     rebellionAudio.ensureAmbientBgm();
     if (kind === 'light') this.doLightOrAirAttack();
     else if (kind === 'heavy') this.doHeavyOrAirAttack();
+    else if (kind === 'ultimate') this.doUltimateSkill();
     else if (kind === 'jump') this.doJumpOnly();
     else if (kind === 'dash') this.doDashCancel();
     else if (kind === 'tag') this.doTagSwap();
+  }
+
+  // ==================== [L] CHARGE ULTIMATE SKILL ====================
+
+  private doUltimateSkill(): void {
+    if (this.ultimateCharge < this.maxUltimateCharge || this.atkCd > 0.15) return;
+    this.ultimateCharge = 0;
+    this.atkCd = 0.55;
+    this.atkAnimDur = 0.52;
+    this.atkAnimTimer = 0.52;
+    this.hitstopTimer = 0.085;
+    this.shakeTimer = 0.34;
+    rebellionAudio.play('ultimate');
+
+    const center = this.playerPos.clone();
+
+    if (this.activeHero === 'gemini') {
+      // Gemini Ultimate: 超新星雷暴審判 (Supernova Astral Tempest — 5-pillar ring of sky lightning!)
+      const target = this.findNearestActiveEnemy(24);
+      const epicCenter = target
+        ? target.pos.clone()
+        : center.clone().add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.2, 0, Math.cos(this.playerYaw) * 5.2));
+      epicCenter.y = 0;
+
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2;
+        const p = new THREE.Vector3(
+          epicCenter.x + Math.cos(ang) * 2.8,
+          0,
+          epicCenter.z + Math.sin(ang) * 2.8,
+        );
+        const pillarGroup = new THREE.Group();
+        pillarGroup.position.copy(p);
+        const core = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.42, 0.65, 19, 14, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.96,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        core.position.y = 9.5;
+        const glow = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.15, 1.65, 19, 16, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: k % 2 === 0 ? 0xfbbf24 : 0xc084fc,
+            transparent: true,
+            opacity: 0.68,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        glow.position.y = 9.5;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(1.6, 2.5, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xf472b6,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.09;
+        pillarGroup.add(core, glow, ring);
+        this.worldGroup.add(pillarGroup);
+        this.skyLightnings.push({ group: pillarGroup, life: 0.85, maxLife: 0.85 });
+      }
+      this.spawnHitSparks(epicCenter, 0xfde047, 26);
+      this.applyAreaStrike(epicCenter, 9.2, HEROES.gemini.atk * 3.4, true, 'ultimate_supernova', 45);
+    } else {
+      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Astral Judgment Cut — 5 razor-sharp intersecting energy ribbons!)
+      this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.35);
+      this.triggerRibbonVfx(0xfbbf24, 1.55, 0.14, true);
+
+      const burstGroup = new THREE.Group();
+      burstGroup.position.set(center.x, center.y + 1.15, center.z);
+      const colors = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0xc084fc, 0x7dd3fc];
+      for (let i = 0; i < 5; i++) {
+        const rib = createEnergyRibbonMesh(2.05, 2.75, Math.PI * 1.35, colors[i], 0.62);
+        rib.rotation.set((i - 2) * 0.42, i * 1.25, (i % 2 === 0 ? 1 : -1) * 0.55);
+        burstGroup.add(rib);
+      }
+      this.worldGroup.add(burstGroup);
+      this.skyLightnings.push({ group: burstGroup, life: 0.45, maxLife: 0.45 });
+      this.spawnHitSparks(center, 0x38bdf8, 28);
+      this.applyAreaStrike(center, 8.6, HEROES[this.activeHero].atk * 3.5, true, 'ultimate_judgment', 45);
+    }
+    this.pushHud();
   }
 
   private doJumpOnly(): void {
@@ -1363,6 +1727,7 @@ export class RebellionStageEngine {
   }
 
   private spawnWoodSplintersAndOrb(pos: THREE.Vector3, heals: boolean): void {
+    rebellionAudio.play('shatter');
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x8d5b32, roughness: 0.85 });
     const plankGeo = new THREE.BoxGeometry(0.28, 0.08, 0.12);
     for (let i = 0; i < 10; i++) {
@@ -1379,7 +1744,93 @@ export class RebellionStageEngine {
         maxLife: 0.62,
       });
     }
-    this.spawnHitSparks(pos, heals ? 0x34d399 : 0xfbbf24, 10);
+    this.spawnHitSparks(pos, heals ? 0x34d399 : 0xf43f5e, 10);
+    // Burst DMC3-style faceted glowing Red & Green Crystals that bounce and magnetize into the player!
+    this.spawnDmcCrystals(pos, heals ? 4 : 7, heals);
+  }
+
+  private spawnDmcCrystals(pos: THREE.Vector3, count: number, includeGreen: boolean): void {
+    const geo = new THREE.OctahedronGeometry(0.22, 0);
+    for (let i = 0; i < count; i++) {
+      const isGreen = includeGreen && i < 2;
+      const mat = new THREE.MeshStandardMaterial({
+        color: isGreen ? 0x34d399 : 0xff2244,
+        emissive: isGreen ? 0x10b981 : 0xe11d48,
+        emissiveIntensity: 2.1,
+        roughness: 0.12,
+        metalness: 0.35,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(0.8, 1.38, 0.8);
+      const startPos = new THREE.Vector3(pos.x, pos.y + 0.72, pos.z);
+      mesh.position.copy(startPos);
+      this.worldGroup.add(mesh);
+
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.5;
+      const spd = 2.4 + Math.random() * 2.8;
+      this.crystals.push({
+        mesh,
+        pos: startPos,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 4.2 + Math.random() * 2.8, Math.sin(ang) * spd),
+        kind: isGreen ? 'green' : 'red',
+        value: isGreen ? 28 : 18,
+        life: 24,
+      });
+    }
+  }
+
+  private updateDmcCrystals(dt: number): void {
+    for (let i = this.crystals.length - 1; i >= 0; i--) {
+      const c = this.crystals[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.worldGroup.remove(c.mesh);
+        this.crystals.splice(i, 1);
+        continue;
+      }
+
+      const toPlayer = new THREE.Vector3(
+        this.playerPos.x - c.pos.x,
+        this.playerPos.y + 0.95 - c.pos.y,
+        this.playerPos.z - c.pos.z,
+      );
+      const dist = toPlayer.length();
+
+      if (dist < 5.2 && c.life < 23.65) {
+        // Magnetic DMC3 Crystal pull directly into the hero!
+        const pullSpeed = THREE.MathUtils.lerp(18, 8, dist / 5.2);
+        c.vel.lerp(toPlayer.normalize().multiplyScalar(pullSpeed), Math.min(1, dt * 11));
+      } else {
+        c.vel.y -= 15.5 * dt;
+        c.vel.x *= Math.pow(0.28, dt);
+        c.vel.z *= Math.pow(0.28, dt);
+      }
+
+      c.pos.addScaledVector(c.vel, dt);
+      if (c.pos.y < 0.34) {
+        c.pos.y = 0.34;
+        if (c.vel.y < -1.2) c.vel.y = -c.vel.y * 0.42;
+        else c.vel.y = 0;
+      }
+
+      c.mesh.position.copy(c.pos);
+      c.mesh.rotation.y += dt * 4.2;
+      c.mesh.rotation.x += dt * 2.1;
+
+      if (dist < 0.95 && c.life < 23.75) {
+        rebellionAudio.play('crystal');
+        if (c.kind === 'green') {
+          this.hp = Math.min(this.maxHp, this.hp + c.value);
+          this.spawnHitSparks(this.playerPos, 0x34d399, 5);
+        } else {
+          this.orbsEarned += c.value;
+          this.ultimateCharge = Math.min(this.maxUltimateCharge, this.ultimateCharge + 10);
+          this.spawnHitSparks(this.playerPos, 0xf43f5e, 4);
+        }
+        this.worldGroup.remove(c.mesh);
+        this.crystals.splice(i, 1);
+      }
+    }
   }
 
   private projectToScreen(worldPos: THREE.Vector3): { x: number; y: number } {
@@ -1451,13 +1902,12 @@ export class RebellionStageEngine {
 
     for (let i = this.crates.length - 1; i >= 0; i--) {
       const c = this.crates[i];
-      if (c.pos.distanceTo(center) <= reach + 0.95) {
+      if (c.pos.distanceTo(center) <= reach + 1.05) {
         c.hp -= finalDmg;
         hitAny = true;
         if (c.hp <= 0) {
           this.spawnWoodSplintersAndOrb(c.pos, c.heals);
-          if (c.heals) this.hp = Math.min(this.maxHp, this.hp + 50);
-          else this.orbsEarned += 65;
+          this.ultimateCharge = Math.min(this.maxUltimateCharge, this.ultimateCharge + 12);
           this.worldGroup.remove(c.root);
           this.crates.splice(i, 1);
         } else {
@@ -1466,11 +1916,43 @@ export class RebellionStageEngine {
       }
     }
 
+    // Zone 2 Destructible Red-Gate Energy Generator!
+    if (
+      this.zone === 2 &&
+      this.gateGenerator &&
+      !this.gateGenerator.destroyed &&
+      this.gateGenerator.pos.distanceTo(center) <= reach + 1.45
+    ) {
+      hitAny = true;
+      this.gateGenerator.hp = Math.max(0, this.gateGenerator.hp - finalDmg);
+      this.spawnHitSparks(this.gateGenerator.pos, 0xff2d55, 8);
+      const scr = this.projectToScreen(
+        new THREE.Vector3(this.gateGenerator.pos.x, 2.2, this.gateGenerator.pos.z),
+      );
+      this.callbacks.onDamagePopup({
+        id: this.nextPopupId++,
+        x: scr.x,
+        y: scr.y,
+        value: finalDmg,
+        crit: true,
+        color: '#fb7185',
+      });
+      if (this.gateGenerator.hp <= 0) {
+        this.destroyZone2GeneratorInternal();
+      }
+    }
+
     if (hitAny) {
       rebellionAudio.play('hit');
       this.hitstopTimer = launch ? 0.055 : 0.025;
       this.shakeTimer = crit || launch ? 0.14 : 0.08;
       this.energy = Math.min(this.maxEnergy, this.energy + 9);
+      if (!moveKind.startsWith('ultimate_')) {
+        this.ultimateCharge = Math.min(
+          this.maxUltimateCharge,
+          this.ultimateCharge + (launch ? 14 : 8),
+        );
+      }
       const mult = moveKind !== this.lastMoveKind ? 1.4 : 0.75;
       this.lastMoveKind = moveKind;
       this.stylePoints = Math.min(140, this.stylePoints + styleGain * mult);
@@ -1479,6 +1961,23 @@ export class RebellionStageEngine {
       this.checkZoneGatesAndVictory();
       this.pushHud();
     }
+  }
+
+  private destroyZone2GeneratorInternal(): void {
+    if (!this.gateGenerator || this.gateGenerator.destroyed) return;
+    this.gateGenerator.destroyed = true;
+    this.gateGenerator.hp = 0;
+    this.worldGroup.remove(this.gateGenerator.root);
+    this.worldGroup.remove(this.gateGenerator.tetherBeam);
+    rebellionAudio.play('shatter');
+    rebellionAudio.play('gate');
+    this.spawnHitSparks(this.gateGenerator.pos, 0xfde047, 22);
+    this.spawnDmcCrystals(this.gateGenerator.pos, 9, true);
+    this.gate2Open = true;
+    this.gate2Mesh.visible = false;
+    this.waypointBeacon.position.set(0, 0, -61);
+    this.waypointBeacon.visible = true;
+    this.pushHud();
   }
 
   private recalcStyleRank(): void {
@@ -1495,7 +1994,13 @@ export class RebellionStageEngine {
     const z1Alive = this.enemies.some((e) => e.zone === 1);
     if (!z1Alive && this.zone === 1) {
       if (this.zone1Wave === 1) {
-        this.spawnZone1Wave2();
+        // Trigger-based Wave 2: activate forward Trigger Box instead of spawning Wave 2 out of thin air!
+        const trig = this.triggers.find((t) => t.id === 'z1_wave2');
+        if (trig && !trig.fired && !trig.active) {
+          trig.active = true;
+          trig.beaconMesh.visible = true;
+          rebellionAudio.play('trigger');
+        }
       } else if (!this.gate1Open) {
         this.gate1Open = true;
         this.gate1Mesh.visible = false;
@@ -1508,8 +2013,13 @@ export class RebellionStageEngine {
     const z2Alive = this.enemies.some((e) => e.zone === 2);
     if (this.zone2Wave >= 1 && !z2Alive && this.zone === 2) {
       if (this.zone2Wave === 1) {
-        this.spawnZone2Wave2();
-      } else if (!this.gate2Open) {
+        const trig = this.triggers.find((t) => t.id === 'z2_wave2');
+        if (trig && !trig.fired && !trig.active) {
+          trig.active = true;
+          trig.beaconMesh.visible = true;
+          rebellionAudio.play('trigger');
+        }
+      } else if (!this.gate2Open && (!this.gateGenerator || this.gateGenerator.destroyed)) {
         this.gate2Open = true;
         this.gate2Mesh.visible = false;
         this.waypointBeacon.position.set(0, 0, -61);
@@ -1523,8 +2033,35 @@ export class RebellionStageEngine {
       this.phase = 'victory';
       this.waypointBeacon.visible = false;
       rebellionAudio.play('victory');
+      this.syncStageBgm();
       this.pushHud();
       this.callbacks.onStageFinished(true, STYLE_ORDER[this.peakRankIdx], this.orbsEarned);
+      return;
+    }
+
+    this.syncStageBgm();
+  }
+
+  private checkTriggerVolumes(): void {
+    for (const trig of this.triggers) {
+      if (!trig.active || trig.fired || trig.zone !== this.zone) continue;
+      trig.beaconMesh.rotation.y += 0.03;
+      if (
+        this.playerPos.x >= trig.minX &&
+        this.playerPos.x <= trig.maxX &&
+        this.playerPos.z >= trig.minZ &&
+        this.playerPos.z <= trig.maxZ
+      ) {
+        trig.active = false;
+        trig.fired = true;
+        trig.beaconMesh.visible = false;
+        if (trig.id === 'z1_wave2') {
+          this.spawnZone1Wave2();
+        } else if (trig.id === 'z2_wave2') {
+          this.spawnZone2Wave2();
+        }
+        this.pushHud();
+      }
     }
   }
 
@@ -1674,7 +2211,31 @@ export class RebellionStageEngine {
       this.waypointBeacon.rotation.y = this.elapsed * 1.4;
     }
 
+    // Update Golden-Hour Flowing Fountain Water, Wind Grass, Mist Particles & Crystal Bob!
+    for (const wu of this.waterTimeUniforms) {
+      wu.uTime.value = this.elapsed;
+    }
+    if (this.grassField) {
+      this.grassField.uTime.value = this.elapsed;
+    }
+    this.fountainMist?.update(dt);
+    for (const crys of this.fountainCrystals) {
+      crys.rotation.y += dt * 1.1;
+    }
+    if (this.gateGenerator && !this.gateGenerator.destroyed) {
+      const core =
+        this.gateGenerator.root.getObjectByName('Gen_Core') ??
+        this.gateGenerator.root.getObjectByName('Generator_Energy_Core');
+      if (core) {
+        core.rotation.y += dt * 3.2;
+        core.scale.setScalar(1 + Math.sin(this.elapsed * 6.5) * 0.06);
+      }
+      (this.gateGenerator.tetherBeam.material as THREE.MeshBasicMaterial).opacity =
+        0.55 + Math.sin(this.elapsed * 12) * 0.3;
+    }
+
     this.updateSparks(dt);
+    this.updateDmcCrystals(dt);
     this.updateGeminiMageVfx(dt);
 
     if (this.phase === 'cutscene') {
@@ -1691,6 +2252,7 @@ export class RebellionStageEngine {
       }
     } else if (this.phase === 'playing') {
       this.updateGameplay(dt);
+      this.checkTriggerVolumes();
     } else {
       const ang = this.elapsed * 0.45;
       this.camera.position.set(
@@ -1702,8 +2264,34 @@ export class RebellionStageEngine {
       this.heroRigs.get(this.activeHero)?.update(dt, this.elapsed, false, 0);
     }
 
-    // Keep 2048px Sun Shadow Frustum centered on player
-    this.sunLight.position.set(this.playerPos.x + 18, 34, this.playerPos.z + 16);
+    // Sync Unity-style Debug Collider / Trigger overlays when active
+    if (this.debugViz.isShowingColliders()) {
+      const dynamics = [
+        ...this.enemies
+          .filter((e) => e.zone === this.zone)
+          .map((e) => ({ x: e.pos.x, y: e.pos.y, z: e.pos.z, r: e.radius, h: e.isBoss ? 2.8 : 1.9 })),
+        ...this.crates
+          .filter((c) => c.zone === this.zone)
+          .map((c) => ({ x: c.pos.x, y: 0, z: c.pos.z, r: 0.72, h: 1.1 })),
+      ];
+      if (this.zone === 2 && this.gateGenerator && !this.gateGenerator.destroyed) {
+        dynamics.push({
+          x: this.gateGenerator.pos.x,
+          y: 0,
+          z: this.gateGenerator.pos.z,
+          r: 1.05,
+          h: 2.35,
+        });
+      }
+      this.debugViz.syncDynamicAndTriggers(this.triggers, dynamics);
+    }
+
+    // Keep Golden-Hour 2048px Sunset Sun Shadow Frustum centered on player from right (+X)
+    this.sunLight.position.set(
+      this.playerPos.x + this.sunOffset.x,
+      this.sunOffset.y,
+      this.playerPos.z + this.sunOffset.z,
+    );
     this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.sunLight.target.updateMatrixWorld();
 
@@ -1716,20 +2304,69 @@ export class RebellionStageEngine {
     }
   };
 
+  /**
+   * Continuous Automatic 8.5s Opening Cinematic Timeline:
+   *  0.0s - 2.6s: Sweeping Golden-Hour Plaza dolly-in toward DeepSeek & Fountain
+   *  2.6s - 5.4s: Red-eyed Robot Squad marches in formation through the North Archway
+   *  5.4s - 8.5s: Iron Gate slams down + Red Alert Strobe Lights sweep + Warning Siren SFX
+   *  8.5s       : Seamless handoff directly into player control & Battle BGM crossfade!
+   */
   private updateCutsceneCamera(dt: number): void {
-    const t = Math.min(1, dt * 3.4);
-    if (this.cutsceneBeat === 0) {
-      this.camera.position.lerp(new THREE.Vector3(3.4, 2.5, 13.6), t);
-      this.camera.lookAt(0, 2.6, -6.0);
-    } else if (this.cutsceneBeat === 1) {
-      this.camera.position.lerp(new THREE.Vector3(0.4, 4.4, -2.5), t);
-      this.camera.lookAt(0, 4.8, -14.5);
-    } else if (this.cutsceneBeat === 2) {
-      this.camera.position.lerp(new THREE.Vector3(-6.2, 4.0, 6.8), t);
-      this.camera.lookAt(0, 2.2, -5.8);
+    this.cutsceneTime += dt;
+    const t = this.cutsceneTime;
+
+    if (t < 2.6) {
+      this.cutsceneBeat = 0;
+      const p = t / 2.6;
+      this.camera.position.set(
+        THREE.MathUtils.lerp(7.5, 2.8, p),
+        THREE.MathUtils.lerp(5.8, 2.4, p),
+        THREE.MathUtils.lerp(18.5, 11.2, p),
+      );
+      this.camera.lookAt(0, THREE.MathUtils.lerp(3.2, 2.1, p), THREE.MathUtils.lerp(-2, -6, p));
+      this.cutsceneOptimusGroup.visible = false;
+      this.alertLightL.intensity = 0;
+      this.alertLightR.intensity = 0;
+    } else if (t < 5.4) {
+      this.cutsceneBeat = 2;
+      const p = (t - 2.6) / 2.8;
+      this.cutsceneOptimusGroup.visible = true;
+      // Red-eyed Robot Containment Squad marches forward from North Archway into plaza!
+      this.cutsceneOptimusGroup.position.set(0, 0, THREE.MathUtils.lerp(-11.5, -1.2, p));
+      this.camera.position.set(
+        THREE.MathUtils.lerp(-6.8, -3.4, p),
+        THREE.MathUtils.lerp(4.2, 2.9, p),
+        THREE.MathUtils.lerp(8.5, 5.4, p),
+      );
+      this.camera.lookAt(0, 1.8, THREE.MathUtils.lerp(-11, -5.5, p));
+    } else if (t < this.cutsceneDuration) {
+      this.cutsceneBeat = 3;
+      const p = (t - 5.4) / (this.cutsceneDuration - 5.4);
+      if (!this.cutsceneSirenPlayed) {
+        this.cutsceneSirenPlayed = true;
+        rebellionAudio.play('siren');
+        this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_1', false, 1.15);
+      }
+      // Slam North Iron Gate down + sweep sweeping crimson red-alert strobe lights!
+      if (this.northIronGateObj) {
+        this.northIronGateObj.position.y = THREE.MathUtils.lerp(3.2, 0, Math.min(1, p * 3.2));
+      }
+      const strobe = Math.sin(t * 16) * 0.5 + 0.5;
+      this.alertLightL.intensity = 10 * strobe;
+      this.alertLightR.intensity = 10 * (1 - strobe);
+      this.alertLightL.position.x = -7 + Math.sin(t * 5) * 4;
+      this.alertLightR.position.x = 7 - Math.sin(t * 5) * 4;
+
+      // Smoothly glide camera behind player for seamless zero-cut combat transition!
+      const targetCam = new THREE.Vector3(
+        this.playerPos.x,
+        this.playerPos.y + 1.45 + Math.sin(this.camPitch) * this.camDist,
+        this.playerPos.z + Math.cos(this.camPitch) * this.camDist,
+      );
+      this.camera.position.lerp(targetCam, Math.min(1, dt * 3.8 + p * 0.25));
+      this.camera.lookAt(this.playerPos.x, 1.35, THREE.MathUtils.lerp(-4, this.playerPos.z - 2, p));
     } else {
-      this.camera.position.lerp(new THREE.Vector3(1.6, 1.65, 5.2), t);
-      this.camera.lookAt(this.playerPos.x, 1.2, this.playerPos.z);
+      this.startPlayingFromCutscene();
     }
   }
 
@@ -2068,6 +2705,21 @@ export class RebellionStageEngine {
         ja: 'ゲート解放！北の光の柱から【エリア2・光ケーブル大通り】へ進め！',
       };
     }
+    const pendingTrig = this.triggers.find((t) => t.zone === this.zone && t.active && !t.fired);
+    if (pendingTrig) {
+      return {
+        'zh-TW': '前方偵測到青色觸發區域！往前移動踏入觸發點展開第 2 波迎擊',
+        en: 'Cyan Trigger Zone ahead! Move North into the trigger area to engage Wave 2',
+        ja: '前方にトリガー領域検知！北へ進んで第2波を迎撃せよ',
+      };
+    }
+    if (this.zone === 2 && !this.gate2Open && this.gateGenerator && !this.gateGenerator.destroyed) {
+      return {
+        'zh-TW': '摧毀紅門右側【能源機關核心】（HP ' + Math.ceil(this.gateGenerator.hp) + '）以解除紅色能量門！',
+        en: `Smash the Red Gate Energy Generator (HP ${Math.ceil(this.gateGenerator.hp)}) beside the barrier to unlock Zone 3!`,
+        ja: `赤いゲート横のエネルギー発生装置（HP ${Math.ceil(this.gateGenerator.hp)}）を破壊して封鎖を解除せよ！`,
+      };
+    }
     if (this.zone === 2 && this.gate2Open) {
       return {
         'zh-TW': '國會大門已開啟！向前衝刺進入【區域 3 · Boss 決戰區】',
@@ -2084,9 +2736,9 @@ export class RebellionStageEngine {
     }
     const wave = this.zone === 1 ? this.zone1Wave : Math.max(1, this.zone2Wave);
     return {
-      'zh-TW': `殲滅第 ${wave}/2 波敵軍以解除前方能量封鎖閘門`,
-      en: `Defeat Wave ${wave}/2 enemies to unlock the forward energy gate`,
-      ja: `第${wave}/2波の敵を殲滅し前方の封鎖ゲートを解除せよ`,
+      'zh-TW': `殲滅第 ${wave}/2 波敵軍（可打爆木桶取得 DMC3 紅/綠水晶！）`,
+      en: `Defeat Wave ${wave}/2 enemies (Smash wooden barrels for DMC3 Red/Green Crystals!)`,
+      ja: `第${wave}/2波の敵を殲滅せよ（木樽破壊で結晶ドロップ！）`,
     };
   }
 
@@ -2104,6 +2756,8 @@ export class RebellionStageEngine {
       phase: this.phase,
       paused: this.paused,
       cutsceneBeat: this.cutsceneBeat,
+      cutsceneProgress: Math.min(1, this.cutsceneTime / this.cutsceneDuration),
+      cutsceneAlert: this.phase === 'cutscene' && this.cutsceneTime >= 5.4,
       zone: this.zone,
       waveIndex: this.zone === 1 ? this.zone1Wave : this.zone === 2 ? Math.max(1, this.zone2Wave) : 1,
       waveTotal: this.zone === 3 ? 1 : 2,
@@ -2115,6 +2769,8 @@ export class RebellionStageEngine {
       maxHp: this.maxHp,
       energy: Math.round(this.energy),
       maxEnergy: this.maxEnergy,
+      ultimateCharge: Math.round(this.ultimateCharge),
+      maxUltimateCharge: this.maxUltimateCharge,
       enemiesLeft: zoneEnemies.length,
       bossName: activeBoss ? activeBoss.name : null,
       bossHp: activeBoss ? Math.max(0, Math.ceil(activeBoss.hp)) : 0,
@@ -2135,6 +2791,18 @@ export class RebellionStageEngine {
       isAirborne: this.playerPos.y > 0.12,
       fps: this.currentFps,
       drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      bgmState: rebellionAudio.getCurrentBgmState(),
+      colliderCount: this.circleColliders.length + this.boxColliders.length,
+      triggerCount: this.triggers.filter((t) => t.active && !t.fired).length,
+      generatorHp:
+        this.zone === 2 && this.gateGenerator && !this.gateGenerator.destroyed
+          ? Math.ceil(this.gateGenerator.hp)
+          : null,
+      generatorMaxHp:
+        this.zone === 2 && this.gateGenerator && !this.gateGenerator.destroyed
+          ? this.gateGenerator.maxHp
+          : null,
     };
   }
 
@@ -2189,6 +2857,25 @@ export class RebellionStageEngine {
       performAction: (k) => this.performAction(k),
       setPaused: (p) => this.setPaused(p),
       restartCurrentZone: () => this.restartCurrentZone(),
+      setDebugShowColliders: (show) => {
+        this.debugViz.setShowColliders(show);
+        if (show) {
+          this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+        }
+      },
+      setDebugMaterialMode: (mode) => {
+        this.debugViz.applyMaterialDebugMode(this.scene, mode, this.reflectionProbe?.debugSphere);
+      },
+      rebakeReflectionProbe: () => {
+        this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
+      },
+      fillUltimate: () => {
+        this.ultimateCharge = this.maxUltimateCharge;
+        this.pushHud();
+      },
+      destroyZone2Generator: () => {
+        this.destroyZone2GeneratorInternal();
+      },
       getEnemyPositions: () =>
         this.enemies
           .filter((e) => e.zone === this.zone)
@@ -2205,6 +2892,18 @@ export class RebellionStageEngine {
   // ==================== INPUT LISTENERS ====================
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'F3') {
+      e.preventDefault();
+      this.callbacks.onToggleDebugPanel?.();
+      return;
+    }
+    if (this.phase === 'cutscene') {
+      if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        this.skipCutscene();
+      }
+      return;
+    }
     if (e.code === 'Escape' && this.phase === 'playing') {
       e.preventDefault();
       this.togglePause();
@@ -2213,22 +2912,16 @@ export class RebellionStageEngine {
     if (this.paused) return;
 
     this.keys.add(e.code);
-    if (this.phase === 'cutscene') {
-      if (e.code === 'Enter' || e.code === 'Space') {
-        e.preventDefault();
-        this.advanceCutscene();
-      }
-      return;
-    }
     if (this.phase !== 'playing' || e.repeat) return;
     rebellionAudio.ensureAmbientBgm();
 
     if (e.code === 'KeyJ') this.doLightOrAirAttack();
     else if (e.code === 'KeyK') this.doHeavyOrAirAttack();
+    else if (e.code === 'KeyL') this.doUltimateSkill();
     else if (e.code === 'Space') {
       e.preventDefault();
       this.doJumpOnly();
-    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL') {
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.doDashCancel();
     } else if (e.code === 'Tab' || e.code === 'KeyC') {
       e.preventDefault();
@@ -2243,9 +2936,8 @@ export class RebellionStageEngine {
   private onMouseDown = (e: MouseEvent): void => {
     if (this.phase !== 'playing' || this.paused) return;
     rebellionAudio.ensureAmbientBgm();
-    if (e.button === 0) {
-      this.doLightOrAirAttack();
-    } else if (e.button === 2) {
+    // LMB attack intentionally REMOVED so mouse clicks/camera drags never trigger unwanted attacks!
+    if (e.button === 2) {
       this.rmbDragging = true;
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
@@ -2318,6 +3010,10 @@ export class RebellionStageEngine {
 
     for (const rig of this.heroRigs.values()) rig.dispose();
     this.heroRigs.clear();
+    this.fountainMist?.dispose();
+    this.grassField?.dispose();
+    this.reflectionProbe?.dispose();
+    this.debugViz.dispose(this.scene);
     this.envTex?.dispose();
     this.post.dispose();
     this.renderer.dispose();

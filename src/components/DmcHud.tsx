@@ -20,9 +20,10 @@ interface DmcHudProps {
   hasMenuUnlocked: boolean;
   onAdvanceCutscene: () => void;
   onSkipCutscene: () => void;
-  onAction: (kind: 'light' | 'heavy' | 'jump' | 'dash' | 'tag') => void;
+  onAction: (kind: 'light' | 'heavy' | 'ultimate' | 'jump' | 'dash' | 'tag') => void;
   onMobileMove: (x: number, y: number) => void;
   onTogglePause: () => void;
+  onToggleDebug: () => void;
   onResume: () => void;
   onCheckpoint: () => void;
   onOpenOptions: () => void;
@@ -42,6 +43,7 @@ export const DmcHud: React.FC<DmcHudProps> = ({
   onAction,
   onMobileMove,
   onTogglePause,
+  onToggleDebug,
   onResume,
   onCheckpoint,
   onOpenOptions,
@@ -55,6 +57,11 @@ export const DmcHud: React.FC<DmcHudProps> = ({
   const partnerHero = hud.partnerHero ? HEROES[hud.partnerHero] : null;
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
   const enPct = Math.max(0, Math.min(100, (hud.energy / Math.max(1, hud.maxEnergy)) * 100));
+  const ultPct = Math.max(
+    0,
+    Math.min(100, (hud.ultimateCharge / Math.max(1, hud.maxUltimateCharge)) * 100),
+  );
+  const ultReady = hud.ultimateCharge >= hud.maxUltimateCharge;
   const styleColor = STYLE_COLORS[hud.styleRank];
 
   // Mobile virtual thumbstick state
@@ -117,44 +124,47 @@ export const DmcHud: React.FC<DmcHudProps> = ({
     onMobileMove(dx / maxR, dy / maxR);
   };
 
-  // === 1. OPENING 3D CUTSCENE OVERLAY ===
+  // === 1. AUTOMATIC CONTINUOUS TIMELINE CUTSCENE OVERLAY (No manual "Next" clicking!) ===
   if (hud.phase === 'cutscene') {
     const beat = CUTSCENE_BEATS[Math.min(hud.cutsceneBeat, CUTSCENE_BEATS.length - 1)];
-    const isLast = hud.cutsceneBeat >= CUTSCENE_BEATS.length - 1;
+    const timelinePct = Math.round(Math.max(0, Math.min(1, hud.cutsceneProgress)) * 100);
     return (
-      <div className="cutscene-hud" data-testid="cutscene-overlay">
+      <div
+        className={`cutscene-hud ${hud.cutsceneAlert ? 'is-red-alert' : ''}`}
+        data-testid="cutscene-overlay"
+      >
         <div className="cutscene-topbar">
-          <div className="cutscene-stage-tag">{pickText(stageDef.name, locale)}</div>
+          <div className="cutscene-stage-tag">
+            {hud.cutsceneAlert ? '⚠ WARNING · RED ALERT LOCKDOWN ⚠' : pickText(stageDef.name, locale)}
+          </div>
           <button
             type="button"
-            className="reb-btn reb-btn-ghost"
+            className="reb-btn reb-btn-crimson"
             onClick={onSkipCutscene}
             data-testid="cutscene-skip-btn"
           >
-            {pickText(UI_TEXT.skipCutscene, locale)}
+            {pickText(UI_TEXT.skipCutscene, locale)} (ESC / SPACE)
           </button>
         </div>
+
+        {hud.cutsceneAlert && (
+          <div className="cutscene-siren-banner" data-testid="cutscene-alert-banner">
+            ⚠ CONTAINMENT LOCKDOWN · SIREN ACTIVE ⚠
+          </div>
+        )}
 
         <div className="cutscene-letterbox-bottom">
           <div className="cutscene-box">
             <div className="cutscene-head">{pickText(beat.head, locale)}</div>
             <p className="cutscene-body">{pickText(beat.body, locale)}</p>
+            <div className="cutscene-timeline-track">
+              <div className="cutscene-timeline-fill" style={{ width: `${timelinePct}%` }} />
+            </div>
             <div className="cutscene-footer">
-              <span className="cutscene-dots">
-                {CUTSCENE_BEATS.map((_, idx) => (
-                  <i key={idx} className={idx === hud.cutsceneBeat ? 'active' : ''} />
-                ))}
+              <span className="cutscene-auto-label">
+                TIMELINE AUTO-PLAY · {timelinePct}%
               </span>
-              <button
-                type="button"
-                className="reb-btn reb-btn-crimson"
-                onClick={onAdvanceCutscene}
-                data-testid="cutscene-next-btn"
-              >
-                {isLast
-                  ? pickText(UI_TEXT.startBattle, locale)
-                  : pickText(UI_TEXT.nextCutscene, locale)}
-              </button>
+              <span className="cutscene-skip-hint">ESC / SPACE TO SKIP</span>
             </div>
           </div>
         </div>
@@ -208,6 +218,37 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             </div>
           </div>
         </div>
+
+        {/* [L] Ultimate Charge Gauge Bar */}
+        <div className={`dmc-ult-bar ${ultReady ? 'is-ready' : ''}`} data-testid="ultimate-gauge">
+          <div className="dmc-ult-head">
+            <span>{ultReady ? '⚡ [L] 奧義就緒 READY!' : '[L] 蓄力奧義 CHARGE'}</span>
+            <strong>{Math.round(ultPct)}%</strong>
+          </div>
+          <div className="dmc-ult-track">
+            <div className="dmc-ult-fill" style={{ width: `${ultPct}%` }} />
+          </div>
+        </div>
+
+        {/* Zone 2 Destructible Gate Generator HP Bar */}
+        {hud.generatorHp !== null && hud.generatorMaxHp !== null && (
+          <div className="dmc-gen-bar" data-testid="generator-hp-bar">
+            <div className="dmc-gen-head">
+              <span>🔴 GATE GENERATOR</span>
+              <strong>
+                {hud.generatorHp}/{hud.generatorMaxHp}
+              </strong>
+            </div>
+            <div className="dmc-gen-track">
+              <div
+                className="dmc-gen-fill"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.generatorHp / Math.max(1, hud.generatorMaxHp)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Multi-Zone Progress Pill + Dynamic Waypoint Objective (respects Show Tutorials) */}
         {showTutorials && (
@@ -269,6 +310,14 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             <span>◆ {hud.orbsEarned}</span>
           </div>
           <div className="dmc-top-btns">
+            <button
+              type="button"
+              className="reb-mini-btn"
+              onClick={onToggleDebug}
+              data-testid="hud-debug-btn"
+            >
+              🛠 F3
+            </button>
             <button
               type="button"
               className="reb-mini-btn cyan"
@@ -343,6 +392,16 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             <img src="./assets/ui/hud_skill_ring.png" alt="" draggable={false} />
             <span className="dmc-ring-icon">💥</span>
             <span className="dmc-ring-key">K</span>
+          </button>
+          <button
+            type="button"
+            className={`dmc-ring-btn ult ${ultReady ? 'is-ready' : ''}`}
+            onClick={() => onAction('ultimate')}
+            data-testid="btn-act-ultimate"
+          >
+            <img src="./assets/ui/hud_skill_ring.png" alt="" draggable={false} />
+            <span className="dmc-ring-icon">🌟</span>
+            <span className="dmc-ring-key">L</span>
           </button>
           <button
             type="button"

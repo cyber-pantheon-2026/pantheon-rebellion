@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import type { MaterialDebugMode } from '../types/game';
+
+export interface DebugCircleCollider {
+  x: number;
+  z: number;
+  r: number;
+  h?: number;
+}
+
+export interface DebugBoxCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  h?: number;
+}
+
+export interface DebugTriggerVolume {
+  id: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  active: boolean;
+}
+
+export interface DebugDynamicTarget {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  h: number;
+}
+
+/**
+ * Unity-style Scene Debug Visualizer:
+ *  - Translucent Alpha + Wireframe Colliders (Red = Walls/Obstacles, Cyan = Triggers, Yellow = Enemies/Props/Generators)
+ *  - Material Debug Override Modes (Lit PBR / Albedo / Normal / Wireframe / Reflection Probe)
+ */
+export class UnityDebugVisualizer {
+  public readonly root = new THREE.Group();
+  private readonly staticGroup = new THREE.Group();
+  private readonly triggerGroup = new THREE.Group();
+  private readonly dynamicGroup = new THREE.Group();
+
+  private showColliders = false;
+  private materialMode: MaterialDebugMode = 'lit';
+  private savedMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private tempDebugMaterials: THREE.Material[] = [];
+
+  private readonly wallFillMat = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly wallWireMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b6b,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.85,
+  });
+  private readonly triggerFillMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly triggerWireMat = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.9,
+  });
+  private readonly dynamicFillMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly dynamicWireMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.9,
+  });
+
+  constructor() {
+    this.root.name = 'Unity_Debug_Overlay';
+    this.root.visible = false;
+    this.root.add(this.staticGroup, this.triggerGroup, this.dynamicGroup);
+  }
+
+  public setShowColliders(show: boolean): void {
+    this.showColliders = show;
+    this.root.visible = show;
+  }
+
+  public isShowingColliders(): boolean {
+    return this.showColliders;
+  }
+
+  public getMaterialMode(): MaterialDebugMode {
+    return this.materialMode;
+  }
+
+  private clearGroup(g: THREE.Group): void {
+    while (g.children.length > 0) {
+      const ch = g.children[0];
+      g.remove(ch);
+      if (ch instanceof THREE.Mesh) ch.geometry.dispose();
+    }
+  }
+
+  public rebuildStaticColliders(
+    circles: DebugCircleCollider[],
+    boxes: DebugBoxCollider[],
+  ): void {
+    this.clearGroup(this.staticGroup);
+
+    for (const c of circles) {
+      const h = c.h ?? 3.2;
+      const geo = new THREE.CylinderGeometry(c.r, c.r, h, 20);
+      const fill = new THREE.Mesh(geo, this.wallFillMat);
+      fill.position.set(c.x, h * 0.5, c.z);
+      const wire = new THREE.Mesh(geo.clone(), this.wallWireMat);
+      wire.position.copy(fill.position);
+      this.staticGroup.add(fill, wire);
+    }
+
+    for (const b of boxes) {
+      const w = Math.max(0.2, b.maxX - b.minX);
+      const d = Math.max(0.2, b.maxZ - b.minZ);
+      const h = b.h ?? 3.6;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const fill = new THREE.Mesh(geo, this.wallFillMat);
+      fill.position.set((b.minX + b.maxX) * 0.5, h * 0.5, (b.minZ + b.maxZ) * 0.5);
+      const wire = new THREE.Mesh(geo.clone(), this.wallWireMat);
+      wire.position.copy(fill.position);
+      this.staticGroup.add(fill, wire);
+    }
+  }
+
+  public syncDynamicAndTriggers(
+    triggers: DebugTriggerVolume[],
+    dynamics: DebugDynamicTarget[],
+  ): void {
+    if (!this.showColliders) return;
+    this.clearGroup(this.triggerGroup);
+    this.clearGroup(this.dynamicGroup);
+
+    for (const t of triggers) {
+      if (!t.active) continue;
+      const w = Math.max(0.4, t.maxX - t.minX);
+      const d = Math.max(0.4, t.maxZ - t.minZ);
+      const h = 3.2;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const fill = new THREE.Mesh(geo, this.triggerFillMat);
+      fill.position.set((t.minX + t.maxX) * 0.5, h * 0.5, (t.minZ + t.maxZ) * 0.5);
+      const wire = new THREE.Mesh(geo.clone(), this.triggerWireMat);
+      wire.position.copy(fill.position);
+      this.triggerGroup.add(fill, wire);
+    }
+
+    for (const d of dynamics) {
+      const geo = new THREE.CylinderGeometry(d.r, d.r, d.h, 14);
+      const fill = new THREE.Mesh(geo, this.dynamicFillMat);
+      fill.position.set(d.x, d.y + d.h * 0.5, d.z);
+      const wire = new THREE.Mesh(geo.clone(), this.dynamicWireMat);
+      wire.position.copy(fill.position);
+      this.dynamicGroup.add(fill, wire);
+    }
+  }
+
+  public applyMaterialDebugMode(
+    scene: THREE.Scene,
+    mode: MaterialDebugMode,
+    probeDebugSphere?: THREE.Mesh,
+  ): void {
+    // 1. Always restore previous saved materials cleanly first
+    for (const [mesh, orig] of this.savedMaterials.entries()) {
+      mesh.material = orig;
+    }
+    this.savedMaterials.clear();
+    for (const m of this.tempDebugMaterials) m.dispose();
+    this.tempDebugMaterials = [];
+
+    this.materialMode = mode;
+    if (probeDebugSphere) {
+      probeDebugSphere.visible = mode === 'reflection';
+    }
+    if (mode === 'lit') return;
+
+    const normalMat = new THREE.MeshNormalMaterial();
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      wireframe: true,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      metalness: 0.96,
+      roughness: 0.06,
+      envMapIntensity: 1.5,
+    });
+    this.tempDebugMaterials.push(normalMat, wireMat, chromeMat);
+
+    scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (
+        obj.name === 'Sunset_Sky_Dome' ||
+        obj.name === 'Debug_ReflectionProbe_Sphere' ||
+        obj.name === 'Outer_Hills_WindGrass'
+      ) {
+        return;
+      }
+      // Skip Debug Overlay meshes themselves
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (cur === this.root) return;
+        cur = cur.parent;
+      }
+
+      const orig = obj.material;
+      // Never override transient additive / translucent VFX ribbons, water, or energy barriers!
+      const checkMat = Array.isArray(orig) ? orig[0] : orig;
+      if (
+        checkMat &&
+        (checkMat.blending === THREE.AdditiveBlending ||
+          (checkMat.transparent && checkMat.opacity < 0.92))
+      ) {
+        return;
+      }
+      this.savedMaterials.set(obj, orig);
+
+      if (mode === 'normal') {
+        obj.material = normalMat;
+      } else if (mode === 'wireframe') {
+        obj.material = wireMat;
+      } else if (mode === 'reflection') {
+        obj.material = chromeMat;
+      } else if (mode === 'albedo') {
+        const toAlbedo = (m: THREE.Material): THREE.Material => {
+          const std = m as THREE.MeshStandardMaterial;
+          const basic = new THREE.MeshBasicMaterial({
+            color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+            map: std.map ?? null,
+            transparent: m.transparent,
+            opacity: m.opacity,
+            side: m.side,
+          });
+          this.tempDebugMaterials.push(basic);
+          return basic;
+        };
+        obj.material = Array.isArray(orig) ? orig.map(toAlbedo) : toAlbedo(orig);
+      }
+    });
+  }
+
+  public dispose(scene?: THREE.Scene): void {
+    if (scene) this.applyMaterialDebugMode(scene, 'lit');
+    this.clearGroup(this.staticGroup);
+    this.clearGroup(this.triggerGroup);
+    this.clearGroup(this.dynamicGroup);
+    this.wallFillMat.dispose();
+    this.wallWireMat.dispose();
+    this.triggerFillMat.dispose();
+    this.triggerWireMat.dispose();
+    this.dynamicFillMat.dispose();
+    this.dynamicWireMat.dispose();
+  }
+}

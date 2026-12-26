@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { DebugInspector } from './components/DebugInspector';
 import { DmcHud } from './components/DmcHud';
 import { DualHeroMenuOverlay } from './components/DualHeroMenuOverlay';
 import { OptionsPanel } from './components/OptionsPanel';
@@ -21,10 +22,12 @@ import {
 import type {
   CombatHudSnapshot,
   DamagePopup,
+  DebugOverlayState,
   DifficultyId,
   GameSettings,
   HeroId,
   Locale,
+  MaterialDebugMode,
   SaveStoreState,
   ScreenMode,
   StageId,
@@ -62,6 +65,11 @@ export const App: React.FC = () => {
   const [hud, setHud] = useState<CombatHudSnapshot | null>(null);
   const [popups, setPopups] = useState<DamagePopup[]>([]);
   const [driveStatus, setDriveStatus] = useState<string>('');
+  const [debugState, setDebugState] = useState<DebugOverlayState>({
+    open: false,
+    showColliders: false,
+    materialMode: 'lit',
+  });
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
   const stageEngineRef = useRef<RebellionStageEngine | null>(null);
@@ -85,12 +93,18 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Live sync audio & visual settings everywhere
+  // Live sync audio & visual settings everywhere + lobby BGM crossfade on Title/Hub!
   useEffect(() => {
     rebellionAudio.setVolumes(settings.bgmVolume, settings.sfxVolume);
     stageEngineRef.current?.applySettings(settings);
     showcaseStageRef.current?.setGamma(settings.gamma);
   }, [settings]);
+
+  useEffect(() => {
+    if (mode === 'title' || mode === 'menu') {
+      rebellionAudio.setBgmState('lobby');
+    }
+  }, [mode]);
 
   const handleSetLocale = useCallback(
     (loc: Locale) => {
@@ -216,6 +230,9 @@ export const App: React.FC = () => {
           window.setTimeout(() => {
             setPopups((prev) => prev.filter((p) => p.id !== popup.id));
           }, 720);
+        },
+        onToggleDebugPanel: () => {
+          setDebugState((prev) => ({ ...prev, open: !prev.open }));
         },
         onStageFinished: (victory: boolean, peakRank: StyleRank, orbs: number) => {
           if (!victory) return;
@@ -560,6 +577,27 @@ export const App: React.FC = () => {
           )}
         </div>
 
+        {hud && (
+          <DebugInspector
+            hud={hud}
+            debug={debugState}
+            onToggleColliders={() => {
+              setDebugState((prev) => {
+                const next = !prev.showColliders;
+                stageEngineRef.current?.getDebugApi().setDebugShowColliders(next);
+                return { ...prev, showColliders: next };
+              });
+            }}
+            onChangeMaterialMode={(matMode: MaterialDebugMode) => {
+              stageEngineRef.current?.getDebugApi().setDebugMaterialMode(matMode);
+              setDebugState((prev) => ({ ...prev, materialMode: matMode }));
+            }}
+            onRebakeProbe={() => stageEngineRef.current?.getDebugApi().rebakeReflectionProbe()}
+            onFillUltimate={() => stageEngineRef.current?.getDebugApi().fillUltimate()}
+            onTeleportZone2={() => stageEngineRef.current?.getDebugApi().teleportToZone(2)}
+            onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
+          />
+        )}
         {optionsOpen && (
           <OptionsPanel
             locale={locale}
@@ -593,6 +631,7 @@ export const App: React.FC = () => {
             onAction={(k) => stageEngineRef.current?.performAction(k)}
             onMobileMove={(x, y) => stageEngineRef.current?.setMobileMove(x, y)}
             onTogglePause={() => stageEngineRef.current?.togglePause()}
+            onToggleDebug={() => setDebugState((prev) => ({ ...prev, open: !prev.open }))}
             onResume={() => stageEngineRef.current?.setPaused(false)}
             onCheckpoint={() => stageEngineRef.current?.restartCurrentZone()}
             onOpenOptions={() => {
@@ -614,6 +653,27 @@ export const App: React.FC = () => {
               setTitleSubView('root');
               setMode('title');
             }}
+          />
+        )}
+        {hud && (
+          <DebugInspector
+            hud={hud}
+            debug={debugState}
+            onToggleColliders={() => {
+              setDebugState((prev) => {
+                const next = !prev.showColliders;
+                stageEngineRef.current?.getDebugApi().setDebugShowColliders(next);
+                return { ...prev, showColliders: next };
+              });
+            }}
+            onChangeMaterialMode={(matMode: MaterialDebugMode) => {
+              stageEngineRef.current?.getDebugApi().setDebugMaterialMode(matMode);
+              setDebugState((prev) => ({ ...prev, materialMode: matMode }));
+            }}
+            onRebakeProbe={() => stageEngineRef.current?.getDebugApi().rebakeReflectionProbe()}
+            onFillUltimate={() => stageEngineRef.current?.getDebugApi().fillUltimate()}
+            onTeleportZone2={() => stageEngineRef.current?.getDebugApi().teleportToZone(2)}
+            onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
           />
         )}
         {optionsOpen && (

@@ -182,10 +182,10 @@ export const STAGES: readonly StageDef[] = [
     bossName: 'Optimus Vanguard',
     bossTitle: { 'zh-TW': '先鋒封鎖機甲', en: 'Containment Vanguard Mech', ja: '封鎖先鋒メック' },
     rescueHero: 'gemini',
-    accentHex: '#38bdf8',
-    accentNum: 0x38bdf8,
-    skyTopHex: '#356ec4',
-    skyBottomHex: '#c8e4ff',
+    accentHex: '#f59e0b',
+    accentNum: 0xf59e0b,
+    skyTopHex: '#1f193b',
+    skyBottomHex: '#df834d',
     zoneNames: [
       { 'zh-TW': '區域 1 · 自由噴泉廣場', en: 'Zone 1 · Freedom Fountain Plaza', ja: 'エリア1・自由噴水広場' },
       { 'zh-TW': '區域 2 · 光纜延伸大道', en: 'Zone 2 · Extended Fiber Boulevard', ja: 'エリア2・光ケーブル大通り' },
@@ -367,13 +367,14 @@ export const CONTROL_GUIDE_ROWS: ReadonlyArray<{
   action: LocalizedText;
 }> = [
   { keyLabel: 'W A S D', action: { 'zh-TW': '相機相對移動', en: 'Camera-Relative Move', ja: 'カメラ基準移動' } },
-  { keyLabel: 'LMB / J', action: { 'zh-TW': '三段雷刃連擊', en: '3-Hit Thunder Combo', ja: '3連雷刃コンボ' } },
-  { keyLabel: 'K', action: { 'zh-TW': '重擊挑飛斬', en: 'Heavy Launcher', ja: '打ち上げ強斬り' } },
-  { keyLabel: 'SPACE', action: { 'zh-TW': '跳躍（空中按攻擊施展空斬）', en: 'Jump (Press Attack Mid-Air for Air Slash)', ja: 'ジャンプ（空中で攻撃すると空斬）' } },
-  { keyLabel: 'SHIFT / L', action: { 'zh-TW': '閃避取消後搖', en: 'Shadow Dash Cancel', ja: '回避キャンセル' } },
+  { keyLabel: 'J', action: { 'zh-TW': '三段連擊（移除左鍵誤觸）', en: '3-Hit Combo (No LMB)', ja: '3連コンボ' } },
+  { keyLabel: 'K', action: { 'zh-TW': '重擊挑飛斬 / 雷柱', en: 'Heavy Launcher / Bolt', ja: '打ち上げ強斬り' } },
+  { keyLabel: 'L', action: { 'zh-TW': '蓄力必殺奧義（滿100%發動）', en: 'Charge Ultimate (100%)', ja: '必殺奥義（100%発動）' } },
+  { keyLabel: 'SHIFT', action: { 'zh-TW': '閃避衝刺取消後搖', en: 'Shadow Dash Cancel', ja: '回避キャンセル' } },
+  { keyLabel: 'SPACE', action: { 'zh-TW': '跳躍（空中按J/K空斬）', en: 'Jump (Mid-Air J/K)', ja: 'ジャンプ（空中J/K）' } },
   { keyLabel: 'TAB / C', action: { 'zh-TW': '雙人瞬切連攜', en: '2-Hero Tag Swap', ja: '双人瞬間交代' } },
-  { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '拖曳旋轉視角 / 縮放', en: 'Orbit Camera / Zoom', ja: '右ドラッグ視点回転 / ズーム' } },
-  { keyLabel: 'ESC', action: { 'zh-TW': '開啟暫停選單', en: 'Pause Menu', ja: 'ポーズメニュー' } },
+  { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '右鍵旋轉視角 / 縮放', en: 'Orbit Camera / Zoom', ja: '右ドラッグ回転 / ズーム' } },
+  { keyLabel: 'F3 / ESC', action: { 'zh-TW': 'Unity Debug 面板 / 暫停', en: 'Debug Panel / Pause', ja: 'デバッグ / ポーズ' } },
 ];
 
 export const UI_TEXT = {
@@ -386,9 +387,9 @@ export const UI_TEXT = {
   titleStartGame: { 'zh-TW': 'START GAME · 開始遊戲', en: 'START GAME', ja: 'START GAME・ゲーム開始' },
   titleOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・オプション' },
   titlePressHint: {
-    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.2',
-    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.2',
-    ja: 'CYBER PANTHEON 製作委員会 · V2.2',
+    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.3',
+    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.3',
+    ja: 'CYBER PANTHEON 製作委員会 · V2.3',
   },
   difficultyHeading: {
     'zh-TW': '選擇挑戰難度',

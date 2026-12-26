@@ -107,12 +107,22 @@ export interface DamagePopup {
   color: string;
 }
 
+export type MaterialDebugMode = 'lit' | 'albedo' | 'normal' | 'wireframe' | 'reflection';
+
+export interface DebugOverlayState {
+  open: boolean;
+  showColliders: boolean;
+  materialMode: MaterialDebugMode;
+}
+
 export interface CombatHudSnapshot {
   stageId: StageId;
   difficulty: DifficultyId;
   phase: StagePhase;
   paused: boolean;
   cutsceneBeat: number;
+  cutsceneProgress: number;
+  cutsceneAlert: boolean;
   zone: 1 | 2 | 3;
   waveIndex: number;
   waveTotal: number;
@@ -124,6 +134,8 @@ export interface CombatHudSnapshot {
   maxHp: number;
   energy: number;
   maxEnergy: number;
+  ultimateCharge: number;
+  maxUltimateCharge: number;
   enemiesLeft: number;
   bossName: string | null;
   bossHp: number;
@@ -140,4 +152,10 @@ export interface CombatHudSnapshot {
   isAirborne: boolean;
   fps: number;
   drawCalls: number;
+  triangles: number;
+  bgmState: string;
+  colliderCount: number;
+  triggerCount: number;
+  generatorHp: number | null;
+  generatorMaxHp: number | null;
 }
