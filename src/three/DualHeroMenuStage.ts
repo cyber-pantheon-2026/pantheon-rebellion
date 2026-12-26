@@ -3,6 +3,7 @@ import { getStageDef } from '../data/gameData';
 import type { HeroId, StageId } from '../types/game';
 import { buildChapterBackdrop, type ChapterBackdropHandle } from './chapterBackdrops';
 import { loadHeroModel, type HeroModelHandle } from './heroModels';
+import { loadBrackeysVfxTextures, loadStylizedSkybox } from './vfxTextures';
 import {
   configureCrispSunShadow,
   createSafePostPipeline,
@@ -194,14 +195,36 @@ export class DualHeroMenuStage {
       pGeo,
       new THREE.PointsMaterial({
         color: 0x7dd3fc,
-        size: 0.078,
+        size: 0.14,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     this.scene.add(this.dustPoints);
+
+    // Upgrade Hub/Title bokeh motes with Brackeys CC0 star sprite + 2K Starry Nebula skybox!
+    void loadBrackeysVfxTextures().then((vfx) => {
+      if (this.disposed || !vfx) return;
+      const mat = this.dustPoints.material as THREE.PointsMaterial;
+      mat.map = vfx.star;
+      mat.size = 0.22;
+      mat.needsUpdate = true;
+    });
+    void loadStylizedSkybox(preset === 'title' ? 'sunset' : 'starryNebula').then((skyTex) => {
+      if (this.disposed || !skyTex) return;
+      const skySphere = new THREE.Mesh(
+        new THREE.SphereGeometry(95, 28, 18),
+        new THREE.MeshBasicMaterial({
+          map: skyTex,
+          side: THREE.BackSide,
+          fog: false,
+          depthWrite: false,
+        }),
+      );
+      this.scene.add(skySphere);
+    });
 
     // Safe Post-Processing Pipeline (ACES Filmic + Bloom + Vignette)
     this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.1);

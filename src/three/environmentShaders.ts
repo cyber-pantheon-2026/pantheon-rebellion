@@ -251,8 +251,12 @@ export function createFountainWaterShaderMaterial(
 /**
  * Rising soft water-mist & spray particle emitter hovering over Freedom Plaza Fountain splash points!
  */
-export function createFountainMistSystem(parent: THREE.Object3D): {
+export function createFountainMistSystem(
+  parent: THREE.Object3D,
+  smokeTexture?: THREE.Texture | null,
+): {
   update: (dt: number) => void;
+  setTexture: (tex: THREE.Texture) => void;
   dispose: () => void;
 } {
   const count = 96;
@@ -276,7 +280,7 @@ export function createFountainMistSystem(parent: THREE.Object3D): {
 
   for (let i = 0; i < count; i++) resetParticle(i, true);
 
-  // Soft radial mist puff canvas texture
+  // Soft radial mist puff canvas fallback until Brackeys smoke texture binds
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
@@ -287,16 +291,16 @@ export function createFountainMistSystem(parent: THREE.Object3D): {
   grad.addColorStop(1, 'rgba(186, 230, 253, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
+  const fallbackTex = new THREE.CanvasTexture(c);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = new THREE.PointsMaterial({
-    map: tex,
+    map: smokeTexture ?? fallbackTex,
     color: 0xe6f7ff,
-    size: 0.72,
+    size: 0.92,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.42,
     depthWrite: false,
     blending: THREE.NormalBlending,
   });
@@ -304,6 +308,11 @@ export function createFountainMistSystem(parent: THREE.Object3D): {
   const points = new THREE.Points(geo, mat);
   points.name = 'Fountain_Water_Mist';
   parent.add(points);
+
+  const setTexture = (tex: THREE.Texture) => {
+    mat.map = tex;
+    mat.needsUpdate = true;
+  };
 
   const update = (dt: number) => {
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
@@ -327,10 +336,10 @@ export function createFountainMistSystem(parent: THREE.Object3D): {
     parent.remove(points);
     geo.dispose();
     mat.dispose();
-    tex.dispose();
+    fallbackTex.dispose();
   };
 
-  return { update, dispose };
+  return { update, setTexture, dispose };
 }
 
 /**

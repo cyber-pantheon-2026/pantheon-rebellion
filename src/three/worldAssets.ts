@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { getCachedAssetUrl } from '../engine/assetCache';
 import { getProceduralSurfaceMaps, upgradeMaterialVisuals } from './visualPipeline';
 
 const gltfLoader = new GLTFLoader();
@@ -28,8 +29,8 @@ export interface EnemyVisualHandle {
 let bundlePromise: Promise<WorldAssetBundle> | null = null;
 
 function tryLoadGlb(url: string): Promise<LoadedGlbAsset | null> {
-  return gltfLoader
-    .loadAsync(url)
+  return getCachedAssetUrl(url)
+    .then(({ objectUrl }) => gltfLoader.loadAsync(objectUrl))
     .then((gltf) => ({ scene: gltf.scene, animations: gltf.animations ?? [] }))
     .catch(() => null);
 }

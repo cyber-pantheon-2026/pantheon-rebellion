@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { getCachedAssetUrl } from '../engine/assetCache';
 import type { StageId } from '../types/game';
 import { getProceduralSurfaceMaps } from './visualPipeline';
 
@@ -15,7 +16,8 @@ let cachedPlazaTemplate: THREE.Group | null = null;
 async function getPlazaTemplate(): Promise<THREE.Group | null> {
   if (cachedPlazaTemplate) return cachedPlazaTemplate.clone(true);
   try {
-    const gltf = await gltfLoader.loadAsync('./assets/models/freedom_plaza.glb');
+    const { objectUrl } = await getCachedAssetUrl('./assets/models/freedom_plaza.glb');
+    const gltf = await gltfLoader.loadAsync(objectUrl);
     cachedPlazaTemplate = gltf.scene;
     return cachedPlazaTemplate.clone(true);
   } catch {

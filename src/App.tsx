@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DebugInspector } from './components/DebugInspector';
 import { DmcHud } from './components/DmcHud';
 import { DualHeroMenuOverlay } from './components/DualHeroMenuOverlay';
+import { LoadingScreen, type LoadingScreenState } from './components/LoadingScreen';
 import { OptionsPanel } from './components/OptionsPanel';
 import { DIFFICULTIES, getStageDef, pickText, UI_TEXT } from './data/gameData';
+import { getAssetCacheStats, type AssetCacheStats } from './engine/assetCache';
 import { rebellionAudio } from './systems/audioSynth';
 import {
   createEmptySlot,
@@ -41,6 +43,7 @@ declare global {
     __REBELLION_DEBUG__?: {
       getMode: () => ScreenMode;
       getStore: () => SaveStoreState;
+      getCacheStats: () => AssetCacheStats;
       stage: () => StageEngineDebugApi | null;
     };
   }
@@ -69,6 +72,17 @@ export const App: React.FC = () => {
     open: false,
     showColliders: false,
     materialMode: 'lit',
+  });
+  const [loadingState, setLoadingState] = useState<LoadingScreenState>({
+    visible: false,
+    fadingOut: false,
+    percent: 0,
+    currentFile: '',
+    currentFromCache: false,
+    cachedHits: 0,
+    totalFiles: 1,
+    phaseText: 'PRELOADING 3D ASSETS',
+    stageTitle: '',
   });
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
@@ -207,14 +221,31 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Mount & manage 3D Stage Engine
+  // Mount & manage 3D Stage Engine (with Cinematic Preloader LoadingScreen & 2-Frame Warmup Gate!)
   useEffect(() => {
-    if (mode !== 'stage') return;
+    if (mode !== 'stage') {
+      setLoadingState((prev) => (prev.visible ? { ...prev, visible: false, fadingOut: false } : prev));
+      return;
+    }
     const host = stageHostRef.current;
     if (!host) return;
     const curStore = storeRef.current;
     const slot = curStore.slots[curStore.activeSlot];
+    const stDef = getStageDef(activeStageId);
 
+    setLoadingState({
+      visible: true,
+      fadingOut: false,
+      percent: 2,
+      currentFile: 'Initializing 3D Asset Cache...',
+      currentFromCache: false,
+      cachedHits: 0,
+      totalFiles: 16,
+      phaseText: 'PRELOADING 3D ASSETS',
+      stageTitle: pickText(stDef.name, curStore.locale),
+    });
+
+    let hideTimer: number | null = null;
     const engine = new RebellionStageEngine(
       host,
       activeStageId,
@@ -234,9 +265,38 @@ export const App: React.FC = () => {
         onToggleDebugPanel: () => {
           setDebugState((prev) => ({ ...prev, open: !prev.open }));
         },
+        onBootProgress: (p) => {
+          if (p.ready) {
+            setLoadingState((prev) => ({
+              ...prev,
+              percent: 100,
+              currentFile: p.currentFile,
+              currentFromCache: p.currentFromCache,
+              cachedHits: p.cachedHits,
+              totalFiles: p.totalFiles,
+              phaseText: p.phaseText,
+              fadingOut: true,
+            }));
+            hideTimer = window.setTimeout(() => {
+              setLoadingState((prev) => ({ ...prev, visible: false, fadingOut: false }));
+            }, 420);
+          } else {
+            setLoadingState((prev) => ({
+              ...prev,
+              visible: true,
+              fadingOut: false,
+              percent: p.percent,
+              currentFile: p.currentFile,
+              currentFromCache: p.currentFromCache,
+              cachedHits: p.cachedHits,
+              totalFiles: p.totalFiles,
+              phaseText: p.phaseText,
+            }));
+          }
+        },
         onStageFinished: (victory: boolean, peakRank: StyleRank, orbs: number) => {
           if (!victory) return;
-          const stDef = getStageDef(activeStageId);
+          const stDefDone = getStageDef(activeStageId);
           updateStore((prev) => {
             const sid = prev.activeSlot;
             const updatedSlot = recordStageClear(
@@ -244,7 +304,7 @@ export const App: React.FC = () => {
               activeStageId,
               peakRank,
               orbs,
-              stDef.rescueHero,
+              stDefDone.rescueHero,
             );
             return {
               ...prev,
@@ -257,6 +317,7 @@ export const App: React.FC = () => {
     stageEngineRef.current = engine;
 
     return () => {
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
       engine.dispose();
       stageEngineRef.current = null;
     };
@@ -359,6 +420,7 @@ export const App: React.FC = () => {
     window.__REBELLION_DEBUG__ = {
       getMode: () => modeRef.current,
       getStore: () => storeRef.current,
+      getCacheStats: () => getAssetCacheStats(),
       stage: () => stageEngineRef.current?.getDebugApi() ?? null,
     };
     return () => {
@@ -598,6 +660,7 @@ export const App: React.FC = () => {
             onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
           />
         )}
+        <LoadingScreen state={loadingState} locale={locale} />
         {optionsOpen && (
           <OptionsPanel
             locale={locale}
@@ -676,6 +739,7 @@ export const App: React.FC = () => {
             onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
           />
         )}
+        <LoadingScreen state={loadingState} locale={locale} />
         {optionsOpen && (
           <OptionsPanel
             locale={locale}

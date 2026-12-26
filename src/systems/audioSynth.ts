@@ -1,3 +1,5 @@
+import { getCachedAssetUrl, getCachedUrlSync } from '../engine/assetCache';
+
 export type BgmState = 'none' | 'lobby' | 'explore' | 'battle' | 'boss';
 
 type SfxKind =
@@ -86,12 +88,18 @@ class RebellionAudioEngine {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     let el = this.decks.get(kind);
     if (!el) {
-      el = new Audio(BGM_URLS[kind]);
+      const rawUrl = BGM_URLS[kind];
+      const cachedUrl = getCachedUrlSync(rawUrl);
+      el = new Audio(cachedUrl);
       el.loop = true;
       el.preload = 'auto';
       el.volume = 0;
       this.decks.set(kind, el);
       this.deckVolumes.set(kind, 0);
+      // Warm cache in background if not yet cached
+      if (cachedUrl === rawUrl) {
+        void getCachedAssetUrl(rawUrl);
+      }
     }
     return el;
   }

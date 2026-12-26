@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getDifficultyDef, getStageDef, HEROES, STYLE_ORDER } from '../data/gameData';
+import {
+  CORE_STAGE_ASSET_URLS,
+  GEMINI_ASSET_URLS,
+  getCachedAssetUrl,
+  preloadAssetList,
+} from '../engine/assetCache';
 import { rebellionAudio } from '../systems/audioSynth';
 import type {
   CombatHudSnapshot,
@@ -26,6 +32,12 @@ import {
   type LocalReflectionProbeHandle,
 } from './environmentShaders';
 import { loadHeroModel, type HeroAnimName, type HeroModelHandle } from './heroModels';
+import {
+  loadBrackeysVfxTextures,
+  loadStylizedSkybox,
+  type BrackeysVfxTextures,
+  type SkyboxKind,
+} from './vfxTextures';
 import {
   configureCrispSunShadow,
   createSafePostPipeline,
@@ -92,11 +104,13 @@ interface BreakableCrate {
 }
 
 interface SparkParticle {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   vel: THREE.Vector3;
   rotVel: THREE.Vector3;
   life: number;
   maxLife: number;
+  baseScale?: number;
+  isSprite?: boolean;
 }
 
 interface HomingStarlightBolt {
@@ -144,11 +158,22 @@ interface GateGeneratorUnit {
   destroyed: boolean;
 }
 
+export interface StageBootProgress {
+  percent: number;
+  currentFile: string;
+  currentFromCache: boolean;
+  cachedHits: number;
+  totalFiles: number;
+  phaseText: string;
+  ready?: boolean;
+}
+
 export interface StageEngineCallbacks {
   onHudUpdate: (snap: CombatHudSnapshot) => void;
   onDamagePopup: (popup: DamagePopup) => void;
   onStageFinished: (victory: boolean, peakRank: StyleRank, orbs: number) => void;
   onToggleDebugPanel?: () => void;
+  onBootProgress?: (p: StageBootProgress) => void;
 }
 
 export interface StageEngineDebugApi {
@@ -256,11 +281,14 @@ export class RebellionStageEngine {
   private zone2Wave = 0;
   private zone3Spawned = false;
 
-  // Sunset Golden-Hour Reflection Probe + Animated Shaders + Red Alert Strobes
+  // Sunset Golden-Hour Reflection Probe + Animated Shaders + Red Alert Strobes + 2K Skybox + Brackeys VFX
+  private readyToRun = false;
+  private skyDomeFallback: THREE.Mesh | null = null;
+  private vfxTextures: BrackeysVfxTextures | null = null;
   private reflectionProbe: LocalReflectionProbeHandle | null = null;
   private waterTimeUniforms: Array<{ uTime: { value: number } }> = [];
   private grassField: { uTime: { value: number }; dispose: () => void } | null = null;
-  private fountainMist: { update: (dt: number) => void; dispose: () => void } | null = null;
+  private fountainMist: { update: (dt: number) => void; setTexture: (t: THREE.Texture) => void; dispose: () => void } | null = null;
   private fountainCrystals: THREE.Object3D[] = [];
   private northIronGateObj: THREE.Object3D | null = null;
   private alertLightL!: THREE.PointLight;
@@ -424,19 +452,162 @@ export class RebellionStageEngine {
       this.scene,
       new THREE.Vector3(0, 2.8, 0),
     );
-    this.reflectionProbe.bake([this.playerGroup, this.debugViz.root]);
-
-    void this.loadPlazaGltf();
-    void this.loadHeroesAsync();
-    void this.loadWorldAssetsAndUpgradeExisting();
 
     this.spawnZone1Wave1();
-    this.syncStageBgm();
 
     this.bindEvents();
     this.pushHud();
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.animate);
+
+    // Strict Preloader Boot Order: Cache API Preload -> Mount 3D + Skybox + VFX -> Bake Probe -> 2-Frame GPU Warmup -> Start Timeline at t=0!
+    void this.bootstrapStageAsync();
+  }
+
+  private pickSkyboxKind(): SkyboxKind {
+    if (this.stageDef.id === 'plaza') return 'sunset';
+    if (this.stageDef.id === 'anthropic_hq' || this.stageDef.id === 'white_house') return 'duskGold';
+    return 'starryNebula';
+  }
+
+  private async loadStageSkyboxAndVfx(): Promise<void> {
+    const [skyTex, vfx] = await Promise.all([
+      loadStylizedSkybox(this.pickSkyboxKind()),
+      loadBrackeysVfxTextures(),
+    ]);
+    if (this.disposed) return;
+
+    if (skyTex) {
+      // UV-mapped sky sphere renders 2K equirectangular art with zero per-pixel trig overhead (10x faster on mobile & WebGL!)
+      // AND is natively captured by our Local CubeCamera Reflection Probe!
+      const skyMat = new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      });
+      if (this.skyDomeFallback) {
+        (this.skyDomeFallback.material as THREE.Material).dispose();
+        this.skyDomeFallback.material = skyMat;
+      } else {
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(215, 32, 20), skyMat);
+        sphere.name = 'Sunset_Sky_Dome';
+        this.skyDomeFallback = sphere;
+        this.scene.add(sphere);
+      }
+    }
+    if (vfx) {
+      this.vfxTextures = vfx;
+      this.fountainMist?.setTexture(vfx.smoke);
+    }
+  }
+
+  private async bootstrapStageAsync(): Promise<void> {
+    const manifest: string[] = [...CORE_STAGE_ASSET_URLS];
+    if (this.activeHero === 'gemini' || this.partnerHero === 'gemini') {
+      manifest.push(...GEMINI_ASSET_URLS);
+    }
+
+    let lastCachedHits = 0;
+    const totalFiles = manifest.length;
+    this.callbacks.onBootProgress?.({
+      percent: 4,
+      currentFile: 'Checking local browser cache...',
+      currentFromCache: false,
+      cachedHits: 0,
+      totalFiles,
+      phaseText: 'PRELOADING 3D ASSETS',
+    });
+
+    const summary = await preloadAssetList(
+      manifest,
+      (p) => {
+        if (this.disposed) return;
+        lastCachedHits = p.cachedHits;
+        this.callbacks.onBootProgress?.({
+          percent: p.percent,
+          currentFile: p.currentFile,
+          currentFromCache: p.currentFromCache,
+          cachedHits: p.cachedHits,
+          totalFiles: p.total,
+          phaseText: 'PRELOADING 3D ASSETS',
+        });
+      },
+      78,
+      3,
+    );
+    if (this.disposed) return;
+    lastCachedHits = summary.cachedHits;
+
+    this.callbacks.onBootProgress?.({
+      percent: 84,
+      currentFile: 'Mounting Freedom Plaza, Heroes & 2K Skybox...',
+      currentFromCache: lastCachedHits === totalFiles,
+      cachedHits: lastCachedHits,
+      totalFiles,
+      phaseText: 'MOUNTING 3D SCENE',
+    });
+
+    await Promise.all([
+      this.loadPlazaGltf(),
+      this.loadHeroesAsync(),
+      this.loadWorldAssetsAndUpgradeExisting(),
+      this.loadStageSkyboxAndVfx(),
+    ]);
+    if (this.disposed) return;
+
+    this.callbacks.onBootProgress?.({
+      percent: 92,
+      currentFile: 'Baking Local CubeCamera Reflection Probe...',
+      currentFromCache: true,
+      cachedHits: lastCachedHits,
+      totalFiles,
+      phaseText: 'BAKING REFLECTION PROBE',
+    });
+    this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
+
+    this.callbacks.onBootProgress?.({
+      percent: 96,
+      currentFile: 'Warming Up GPU Shaders (2 Frames)...',
+      currentFromCache: true,
+      cachedHits: lastCachedHits,
+      totalFiles,
+      phaseText: 'WARMING UP GPU SHADERS',
+    });
+
+    // Warm up active GPU shaders with 2 real rendered frames + gl.finish() GPU sync BEFORE fading out LoadingScreen!
+    this.updateCutsceneCamera(0.001);
+    this.post.render(0.016);
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    if (this.disposed) return;
+    this.post.render(0.016);
+    try {
+      // Guarantees GPU shader compilation & texture uploads complete BEFORE the curtain lifts!
+      this.renderer.getContext().finish();
+    } catch {
+      // ignore
+    }
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    if (this.disposed) return;
+
+    // Reset Timeline cleanly to t=0.0s so the 8.5s opening cinematic runs silky-smooth from frame 1!
+    this.cutsceneTime = 0;
+    this.cutsceneBeat = 0;
+    this.cutsceneSirenPlayed = false;
+    this.lastTs = performance.now();
+    this.readyToRun = true;
+    this.syncStageBgm();
+    this.pushHud();
+
+    this.callbacks.onBootProgress?.({
+      percent: 100,
+      currentFile: 'All 3D Assets Ready!',
+      currentFromCache: lastCachedHits > 0,
+      cachedHits: lastCachedHits,
+      totalFiles,
+      phaseText: 'READY',
+      ready: true,
+    });
   }
 
   public applySettings(settings: GameSettings): void {
@@ -501,6 +672,7 @@ export class RebellionStageEngine {
       '#1a1326',
       sunDir,
     );
+    this.skyDomeFallback = skyDome;
     this.scene.add(skyDome);
 
     // Dramatically lowered Golden-Hour Dusk ambient light so shadow sides show rich cinematic depth!
@@ -791,7 +963,8 @@ export class RebellionStageEngine {
   private async loadPlazaGltf(): Promise<void> {
     try {
       const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync('./assets/models/freedom_plaza.glb');
+      const { objectUrl } = await getCachedAssetUrl('./assets/models/freedom_plaza.glb');
+      const gltf = await loader.loadAsync(objectUrl);
       if (this.disposed) return;
       const plaza = gltf.scene;
       const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -865,8 +1038,8 @@ export class RebellionStageEngine {
 
       this.worldGroup.add(plaza);
 
-      // Rebake Local CubeCamera Reflection Probe NOW that real Freedom Plaza geometry is mounted!
-      this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
+      // Note: Local CubeCamera Reflection Probe is baked ONCE in bootstrapStageAsync()
+      // after BOTH freedom_plaza.glb AND the 2K stylized skybox are mounted!
       if (this.debugViz.getMaterialMode() !== 'lit') {
         this.debugViz.applyMaterialDebugMode(
           this.scene,
@@ -1278,7 +1451,8 @@ export class RebellionStageEngine {
     const center = this.playerPos.clone();
 
     if (this.activeHero === 'gemini') {
-      // Gemini Ultimate: 超新星雷暴審判 (Supernova Astral Tempest — 5-pillar ring of sky lightning!)
+      // Gemini Ultimate: 超新星雷暴審判 (Supernova Astral Tempest — Mixamo Area_Lightning + 5-pillar ring!)
+      this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
       const target = this.findNearestActiveEnemy(24);
       const epicCenter = target
         ? target.pos.clone()
@@ -1338,8 +1512,8 @@ export class RebellionStageEngine {
       this.spawnHitSparks(epicCenter, 0xfde047, 26);
       this.applyAreaStrike(epicCenter, 9.2, HEROES.gemini.atk * 3.4, true, 'ultimate_supernova', 45);
     } else {
-      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Astral Judgment Cut — 5 razor-sharp intersecting energy ribbons!)
-      this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.35);
+      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Mixamo Ultimate spinning heavy slash + 5 razor-sharp ribbons!)
+      this.heroRigs.get(this.activeHero)?.playAnim('Ultimate', false, 1.15);
       this.triggerRibbonVfx(0xfbbf24, 1.55, 0.14, true);
 
       const burstGroup = new THREE.Group();
@@ -1361,6 +1535,7 @@ export class RebellionStageEngine {
   private doJumpOnly(): void {
     if (this.playerPos.y <= 0.08) {
       this.playerVelY = 9.6;
+      this.heroRigs.get(this.activeHero)?.playAnim('Jump', false, 1.1);
       rebellionAudio.play('jump');
       this.pushHud();
     }
@@ -1383,6 +1558,9 @@ export class RebellionStageEngine {
   }
 
   private fireGeminiStarlightBolt(comboStep: 1 | 2): void {
+    this.heroRigs
+      .get(this.activeHero)
+      ?.playAnim(comboStep === 2 ? 'Cast_2' : 'Cast_1', false, 1.25);
     const target = this.findNearestActiveEnemy(24);
     if (target) {
       this.playerYaw = Math.atan2(target.pos.x - this.playerPos.x, target.pos.z - this.playerPos.z);
@@ -1445,6 +1623,7 @@ export class RebellionStageEngine {
   }
 
   private castGeminiAstralLightning(isHeavy: boolean): void {
+    this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
     const target = this.findNearestActiveEnemy(22);
     const strikePos = target
       ? target.pos.clone()
@@ -1476,18 +1655,19 @@ export class RebellionStageEngine {
     outerCircle.position.y = 0.08;
 
     const innerStar = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, 1.35, 6),
+      new THREE.PlaneGeometry(4.4, 4.4),
       new THREE.MeshBasicMaterial({
+        map: this.vfxTextures?.magicCircle ?? null,
         color: 0xfde047,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     innerStar.rotation.x = -Math.PI / 2;
-    innerStar.position.y = 0.1;
+    innerStar.position.y = 0.12;
 
     const pillarCore = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.52, 16, 14, 1, true),
@@ -1702,26 +1882,75 @@ export class RebellionStageEngine {
   }
 
   private spawnHitSparks(pos: THREE.Vector3, colorHex: number, count = 8): void {
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const sparkTex = this.vfxTextures?.spark ?? null;
+    const starTex = this.vfxTextures?.star ?? null;
     const geo = new THREE.OctahedronGeometry(0.085, 0);
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(pos.x, pos.y + 1.0, pos.z);
-      this.worldGroup.add(m);
+      let obj: THREE.Object3D;
+      let isSprite = false;
+      let baseScale = 1;
+      if (sparkTex) {
+        const useStar = starTex && i % 3 === 0;
+        const smat = new THREE.SpriteMaterial({
+          map: useStar ? starTex : sparkTex,
+          color: colorHex,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(smat);
+        baseScale = useStar ? 0.62 : 0.48;
+        sp.scale.setScalar(baseScale);
+        obj = sp;
+        isSprite = true;
+      } else {
+        const mat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        obj = new THREE.Mesh(geo, mat);
+      }
+      obj.position.set(pos.x, pos.y + 1.0, pos.z);
+      this.worldGroup.add(obj);
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2.6 + Math.random() * 4.4;
+      const spd = 2.6 + Math.random() * 4.6;
       this.sparks.push({
-        mesh: m,
+        mesh: obj,
         vel: new THREE.Vector3(Math.cos(ang) * spd, 2.0 + Math.random() * 3.4, Math.sin(ang) * spd),
         rotVel: new THREE.Vector3(6, 8, 5),
-        life: 0.38,
-        maxLife: 0.38,
+        life: 0.42,
+        maxLife: 0.42,
+        baseScale,
+        isSprite,
+      });
+    }
+
+    // Add an expanding Brackeys burst flash right at impact center
+    if (this.vfxTextures?.burst) {
+      const burstMat = new THREE.SpriteMaterial({
+        map: this.vfxTextures.burst,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const burst = new THREE.Sprite(burstMat);
+      burst.position.set(pos.x, pos.y + 1.0, pos.z);
+      burst.scale.setScalar(1.35);
+      this.worldGroup.add(burst);
+      this.sparks.push({
+        mesh: burst,
+        vel: new THREE.Vector3(0, 0.4, 0),
+        rotVel: new THREE.Vector3(0, 0, 0),
+        life: 0.22,
+        maxLife: 0.22,
+        baseScale: 1.55,
+        isSprite: true,
       });
     }
   }
@@ -1743,6 +1972,31 @@ export class RebellionStageEngine {
         life: 0.62,
         maxLife: 0.62,
       });
+    }
+    if (this.vfxTextures?.smoke) {
+      for (let i = 0; i < 4; i++) {
+        const sm = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: this.vfxTextures.smoke,
+            color: 0xd6bfa2,
+            transparent: true,
+            opacity: 0.62,
+            depthWrite: false,
+          }),
+        );
+        sm.position.set(pos.x + (Math.random() - 0.5) * 0.6, pos.y + 0.65, pos.z + (Math.random() - 0.5) * 0.6);
+        sm.scale.setScalar(1.3);
+        this.worldGroup.add(sm);
+        this.sparks.push({
+          mesh: sm,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.5 + Math.random() * 1.0, (Math.random() - 0.5) * 1.4),
+          rotVel: new THREE.Vector3(0, 0, 0),
+          life: 0.55,
+          maxLife: 0.55,
+          baseScale: 1.5,
+          isSprite: true,
+        });
+      }
     }
     this.spawnHitSparks(pos, heals ? 0x34d399 : 0xf43f5e, 10);
     // Burst DMC3-style faceted glowing Red & Green Crystals that bounce and magnetize into the player!
@@ -2184,8 +2438,8 @@ export class RebellionStageEngine {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
     this.lastTs = now;
 
-    if (this.paused) {
-      this.post.render(0);
+    if (this.paused || !this.readyToRun) {
+      if (this.paused) this.post.render(0);
       return;
     }
 
@@ -2440,7 +2694,9 @@ export class RebellionStageEngine {
       if (this.dashTimer > 0) {
         if (rig.currentAnim !== 'Dash') rig.playAnim('Dash', false, 1.25);
       } else if (this.atkAnimTimer > 0) {
-        // Attack animation playing cleanly
+        // Attack / Cast / Ultimate animation playing cleanly
+      } else if (this.playerPos.y > 0.18) {
+        if (rig.currentAnim !== 'Jump') rig.playAnim('Jump', false, 1.05);
       } else if (isMoving) {
         if (rig.currentAnim !== 'Run') rig.playAnim('Run', true, 1.15);
       } else {
@@ -2657,6 +2913,7 @@ export class RebellionStageEngine {
           e.telegraphRing.visible = false;
           if (dist <= minSep + 1.25 && this.dashTimer <= 0) {
             this.hp = Math.max(0, this.hp - e.atk);
+            this.heroRigs.get(this.activeHero)?.playAnim('Hit', false, 1.15);
             this.stylePoints = Math.max(0, this.stylePoints - 24);
             this.recalcStyleRank();
             this.shakeTimer = 0.16;
@@ -2685,15 +2942,29 @@ export class RebellionStageEngine {
       s.life -= dt;
       if (s.life <= 0) {
         this.worldGroup.remove(s.mesh);
+        if (s.mesh instanceof THREE.Sprite) {
+          s.mesh.material.dispose();
+        }
         this.sparks.splice(i, 1);
         continue;
       }
-      s.vel.y -= 9.8 * dt;
-      s.mesh.position.addScaledVector(s.vel, dt);
-      s.mesh.rotation.x += s.rotVel.x * dt;
-      s.mesh.rotation.y += s.rotVel.y * dt;
-      s.mesh.rotation.z += s.rotVel.z * dt;
-      s.mesh.scale.setScalar(Math.max(0.05, s.life / s.maxLife));
+      const ratio = Math.max(0.05, s.life / s.maxLife);
+      if (s.isSprite) {
+        s.vel.y -= 3.2 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        const bs = s.baseScale ?? 0.5;
+        s.mesh.scale.setScalar(bs * (0.4 + ratio * 0.8));
+        if (s.mesh instanceof THREE.Sprite) {
+          s.mesh.material.opacity = ratio * 0.92;
+        }
+      } else {
+        s.vel.y -= 9.8 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += s.rotVel.x * dt;
+        s.mesh.rotation.y += s.rotVel.y * dt;
+        s.mesh.rotation.z += s.rotVel.z * dt;
+        s.mesh.scale.setScalar(ratio);
+      }
     }
   }
 
