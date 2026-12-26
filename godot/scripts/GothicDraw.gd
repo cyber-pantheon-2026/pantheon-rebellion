@@ -1,7 +1,7 @@
 class_name GothicDraw
 extends RefCounted
 
-# Custom vector-drawn DMC3 Heavy-Metal Gothic HUD & Title Elements
+# AAA DMC5 × Genshin Impact Hybrid HUD Widgets powered by Game Artist silver-carved PNG assets!
 
 class GothicBackdrop extends Control:
 	var pulse_t: float = 0.0
@@ -14,47 +14,43 @@ class GothicBackdrop extends Control:
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y
-		# Left-side dark obsidian gradient so title typography reads sharply over 3D showcase
 		for i in range(18):
 			var u: float = float(i) / 18.0
 			var x0: float = u * w * 0.72
 			var sw: float = (w * 0.72) / 18.0 + 2.0
 			var alpha: float = (1.0 - u) * (1.0 - u) * 0.90
 			draw_rect(Rect2(x0, 0, sw, h), Color(0.03, 0.015, 0.045, alpha))
-		# Top & bottom gothic vignette bands
 		draw_rect(Rect2(0, 0, w, 6.0), accent_color * Color(1, 1, 1, 0.75))
 		draw_rect(Rect2(0, h - 6.0, w, 6.0), accent_color * Color(1, 1, 1, 0.65))
-		# Distant crimson rose-window halo behind DeepSeek on the right
 		var cx: float = w * 0.74
 		var cy: float = h * 0.44
 		var r_base: float = minf(w, h) * 0.31
 		var glow_a: float = 0.14 + 0.04 * sin(pulse_t * 1.4)
 		draw_arc(Vector2(cx, cy), r_base, 0, TAU, 72, Color(accent_color.r, accent_color.g, accent_color.b, glow_a), 3.0, true)
 		draw_arc(Vector2(cx, cy), r_base * 0.88, 0, TAU, 64, Color(0.96, 0.77, 0.32, glow_a * 0.8), 1.5, true)
-		# Rotating gothic compass ticks
 		for k in range(12):
 			var ang: float = pulse_t * 0.08 + k * (TAU / 12.0)
 			var p1: Vector2 = Vector2(cx, cy) + Vector2(cos(ang), sin(ang)) * (r_base * 0.86)
 			var p2: Vector2 = Vector2(cx, cy) + Vector2(cos(ang), sin(ang)) * (r_base * 1.07)
 			draw_line(p1, p2, Color(0.85, 0.70, 0.45, glow_a * 1.1), 1.5, true)
-		# Subtle diagonal crossed blades watermark
-		var ang_b: float = 0.58
-		var dir_a: Vector2 = Vector2(cos(ang_b), sin(ang_b)) * r_base * 1.15
-		var dir_b: Vector2 = Vector2(-cos(ang_b), sin(ang_b)) * r_base * 1.15
-		draw_line(Vector2(cx, cy) - dir_a, Vector2(cx, cy) + dir_a, Color(0.18, 0.88, 1.0, 0.09), 2.0, true)
-		draw_line(Vector2(cx, cy) - dir_b, Vector2(cx, cy) + dir_b, Color(accent_color.r, accent_color.g, accent_color.b, 0.11), 2.0, true)
 
 
 class VitalBar extends Control:
-	# DMC3 metallic sword-hilt HP & Devil Trigger Gauge with trailing damage ghost bar
+	# DMC5 Silver-Carved HP & Devil Trigger Bar using hud_crest_orb.png + hud_hp_bar_frame.png
 	var hp_ratio: float = 1.0
 	var hp_ghost: float = 1.0
 	var dt_ratio: float = 0.45
 	var hero_color: Color = Color(0.18, 0.88, 1.0, 1.0)
 	var hero_name: String = "DeepSeek"
 	var hp_text: String = "160 / 160"
-	var dt_text: String = "DEVIL GAUGE"
+	var dt_text: String = "DT 40%"
 	var low_hp_pulse: float = 0.0
+	var _orb_tex: Texture2D = null
+	var _frame_tex: Texture2D = null
+
+	func _ready() -> void:
+		_orb_tex = load("res://assets/ui/hud_crest_orb.png")
+		_frame_tex = load("res://assets/ui/hud_hp_bar_frame.png")
 
 	func _process(delta: float) -> void:
 		hp_ghost = move_toward(hp_ghost, hp_ratio, delta * 0.48)
@@ -65,129 +61,74 @@ class VitalBar extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		# Sword-hilt emblem medallion on far left
-		var mc: Vector2 = Vector2(36.0, h * 0.5)
-		var med_pts: PackedVector2Array = PackedVector2Array([
-			mc + Vector2(0, -32),
-			mc + Vector2(24, -14),
-			mc + Vector2(28, 0),
-			mc + Vector2(24, 14),
-			mc + Vector2(0, 32),
-			mc + Vector2(-24, 14),
-			mc + Vector2(-28, 0),
-			mc + Vector2(-24, -14)
-		])
-		draw_colored_polygon(med_pts, Color(0.06, 0.035, 0.095, 0.96))
-		draw_polyline(med_pts + PackedVector2Array([med_pts[0]]), Color(0.96, 0.77, 0.32, 0.95), 2.2, true)
-		# Inner stylized cross-blade sigil tinted to hero accent
-		draw_colored_polygon(PackedVector2Array([
-			mc + Vector2(0, -21),
-			mc + Vector2(7, 0),
-			mc + Vector2(0, 21),
-			mc + Vector2(-7, 0)
-		]), hero_color)
-		draw_line(mc + Vector2(-15, 0), mc + Vector2(15, 0), Color(0.98, 0.95, 0.88, 0.95), 2.8, true)
-		draw_circle(mc, 4.0, Color(0.96, 0.77, 0.32, 1.0))
+		var fw: float = 430.0
+		var fh: float = 80.6 # exact 1024:192 aspect ratio!
+		var fx: float = 44.0
+		var fy: float = 11.0
 
-		# Skewed gothic backing plate
-		var bx: float = 64.0
-		var bw: float = maxf(180.0, w - bx - 10.0)
-		var plate: PackedVector2Array = PackedVector2Array([
-			Vector2(bx, 10),
-			Vector2(bx + bw, 10),
-			Vector2(bx + bw - 18, h - 10),
-			Vector2(bx - 12, h - 10)
-		])
-		draw_colored_polygon(plate, Color(0.05, 0.025, 0.075, 0.88))
-		draw_polyline(plate + PackedVector2Array([plate[0]]), Color(0.76, 0.81, 0.90, 0.55), 1.6, true)
+		# Exact transparent cutout coordinates measured from hud_hp_bar_frame.png
+		var hp_rect: Rect2 = Rect2(fx + fw * 0.215, fy + fh * 0.37, fw * 0.615, fh * 0.23)
+		draw_rect(hp_rect, Color(0.06, 0.03, 0.10, 0.90))
 
-		# HP Bar (main skewed metal trough)
-		var hp_y: float = 28.0
-		var hp_h: float = 20.0
-		var hp_w: float = bw - 26.0
-		var skew: float = 10.0
-		var bg_hp: PackedVector2Array = PackedVector2Array([
-			Vector2(bx + skew, hp_y),
-			Vector2(bx + skew + hp_w, hp_y),
-			Vector2(bx + hp_w, hp_y + hp_h),
-			Vector2(bx, hp_y + hp_h)
-		])
-		draw_colored_polygon(bg_hp, Color(0.12, 0.04, 0.08, 0.96))
+		# Delayed damage ghost bar (warm gold)
+		var gw: float = hp_rect.size.x * clampf(hp_ghost, 0.0, 1.0)
+		if gw > 1.0:
+			draw_rect(Rect2(hp_rect.position, Vector2(gw, hp_rect.size.y)), Color(0.98, 0.84, 0.42, 0.88))
 
-		# Delayed damage ghost bar (gold-white)
-		var gw: float = hp_w * clampf(hp_ghost, 0.0, 1.0)
-		if gw > 2.0:
-			var g_pts: PackedVector2Array = PackedVector2Array([
-				Vector2(bx + skew, hp_y + 2),
-				Vector2(bx + skew + gw, hp_y + 2),
-				Vector2(bx + gw, hp_y + hp_h - 2),
-				Vector2(bx, hp_y + hp_h - 2)
-			])
-			draw_colored_polygon(g_pts, Color(0.99, 0.86, 0.45, 0.82))
+		# Live HP bar fill (emerald crystal -> crimson pulse)
+		var hw: float = hp_rect.size.x * clampf(hp_ratio, 0.0, 1.0)
+		if hw > 1.0:
+			var top_c: Color = Color(0.24, 0.96, 0.72) if hp_ratio > 0.35 else Color(1.0, 0.24 + 0.16 * sin(low_hp_pulse), 0.32)
+			var bot_c: Color = Color(0.08, 0.56, 0.48) if hp_ratio > 0.35 else Color(0.68, 0.06, 0.16)
+			draw_rect(Rect2(hp_rect.position, Vector2(hw, hp_rect.size.y * 0.5)), top_c)
+			draw_rect(Rect2(hp_rect.position + Vector2(0, hp_rect.size.y * 0.5), Vector2(hw, hp_rect.size.y * 0.5)), bot_c)
 
-		# Live HP bar (emerald -> crimson pulse when low)
-		var fw: float = hp_w * clampf(hp_ratio, 0.0, 1.0)
-		if fw > 2.0:
-			var hp_col_top: Color = Color(0.24, 0.95, 0.72) if hp_ratio > 0.35 else Color(1.0, 0.25 + 0.15 * sin(low_hp_pulse), 0.32)
-			var hp_col_bot: Color = Color(0.08, 0.56, 0.52) if hp_ratio > 0.35 else Color(0.68, 0.05, 0.16)
-			var f_top: PackedVector2Array = PackedVector2Array([
-				Vector2(bx + skew, hp_y + 2),
-				Vector2(bx + skew + fw, hp_y + 2),
-				Vector2(bx + skew * 0.5 + fw, hp_y + hp_h * 0.5),
-				Vector2(bx + skew * 0.5, hp_y + hp_h * 0.5)
-			])
-			var f_bot: PackedVector2Array = PackedVector2Array([
-				Vector2(bx + skew * 0.5, hp_y + hp_h * 0.5),
-				Vector2(bx + skew * 0.5 + fw, hp_y + hp_h * 0.5),
-				Vector2(bx + fw, hp_y + hp_h - 2),
-				Vector2(bx, hp_y + hp_h - 2)
-			])
-			draw_colored_polygon(f_top, hp_col_top)
-			draw_colored_polygon(f_bot, hp_col_bot)
-
-		# Metallic notch ticks across HP bar
-		for i in range(1, 6):
-			var nx: float = bx + hp_w * (float(i) / 6.0)
-			draw_line(Vector2(nx + skew * 0.85, hp_y), Vector2(nx, hp_y + hp_h), Color(0.04, 0.02, 0.06, 0.72), 1.5, true)
-		draw_polyline(bg_hp + PackedVector2Array([bg_hp[0]]), Color(0.96, 0.77, 0.32, 0.92), 2.0, true)
-
-		# Devil Trigger / Blade Energy Rune Bar underneath
-		var dt_y: float = 54.0
-		var dt_h: float = 10.0
-		var dt_w: float = hp_w * 0.82
+		# Devil Trigger lower angled gauge inside lower cutout
+		var dt_x0: float = fx + fw * 0.258
+		var dt_y0: float = fy + fh * 0.655
+		var dt_w: float = fw * 0.305
+		var dt_h: float = fh * 0.125
 		var dt_bg: PackedVector2Array = PackedVector2Array([
-			Vector2(bx + 6, dt_y),
-			Vector2(bx + 6 + dt_w, dt_y),
-			Vector2(bx + dt_w, dt_y + dt_h),
-			Vector2(bx, dt_y + dt_h)
+			Vector2(dt_x0 + 8, dt_y0),
+			Vector2(dt_x0 + dt_w + 8, dt_y0),
+			Vector2(dt_x0 + dt_w - 6, dt_y0 + dt_h),
+			Vector2(dt_x0 - 6, dt_y0 + dt_h)
 		])
-		draw_colored_polygon(dt_bg, Color(0.08, 0.06, 0.14, 0.95))
+		draw_colored_polygon(dt_bg, Color(0.06, 0.04, 0.12, 0.92))
 		var dw: float = dt_w * clampf(dt_ratio, 0.0, 1.0)
 		if dw > 2.0:
 			var dt_fill: PackedVector2Array = PackedVector2Array([
-				Vector2(bx + 6, dt_y + 1),
-				Vector2(bx + 6 + dw, dt_y + 1),
-				Vector2(bx + dw, dt_y + dt_h - 1),
-				Vector2(bx, dt_y + dt_h - 1)
+				Vector2(dt_x0 + 8, dt_y0 + 1),
+				Vector2(dt_x0 + dw + 8, dt_y0 + 1),
+				Vector2(dt_x0 + dw - 6, dt_y0 + dt_h - 1),
+				Vector2(dt_x0 - 6, dt_y0 + dt_h - 1)
 			])
-			draw_colored_polygon(dt_fill, Color(0.96, 0.22, 0.44) if dt_ratio < 0.95 else Color(0.98, 0.82, 0.30))
-		draw_polyline(dt_bg + PackedVector2Array([dt_bg[0]]), Color(0.18, 0.88, 1.0, 0.8), 1.3, true)
+			draw_colored_polygon(dt_fill, Color(0.56, 0.42, 1.0) if dt_ratio < 0.95 else Color(0.98, 0.84, 0.30))
 
-		# Hero Name & numeric HP/DT readout using font
+		# Overlay carved silver frame ON TOP so metal filigree masks bar edges crisply!
+		if _frame_tex:
+			draw_texture_rect(_frame_tex, Rect2(fx, fy, fw, fh), false)
+
+		# Left DMC5 shattered crystal silver crest orb anchor
+		if _orb_tex:
+			draw_texture_rect(_orb_tex, Rect2(2, 0, 102, 102), false)
+
+		# Crisp hero name, HP & DT text
 		var f: Font = get_theme_default_font()
 		if f:
-			draw_string(f, Vector2(bx + 12, 23), hero_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.98, 0.96, 1.0))
-			draw_string(f, Vector2(bx + hp_w - 86, 23), hp_text, HORIZONTAL_ALIGNMENT_RIGHT, 92, 12, Color(0.96, 0.86, 0.56))
-			draw_string(f, Vector2(bx + dt_w + 8, 63), dt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.92, 1.0))
+			draw_string_outline(f, Vector2(fx + 94, fy + 18), hero_name, HORIZONTAL_ALIGNMENT_LEFT, 220, 14, 3, Color(0.04, 0.02, 0.08, 0.96))
+			draw_string(f, Vector2(fx + 94, fy + 18), hero_name, HORIZONTAL_ALIGNMENT_LEFT, 220, 14, Color(0.98, 0.97, 1.0))
+			draw_string_outline(f, Vector2(fx + fw - 170, fy + 18), hp_text, HORIZONTAL_ALIGNMENT_RIGHT, 108, 12, 3, Color(0.04, 0.02, 0.08, 0.96))
+			draw_string(f, Vector2(fx + fw - 170, fy + 18), hp_text, HORIZONTAL_ALIGNMENT_RIGHT, 108, 12, Color(0.98, 0.88, 0.56))
+			draw_string_outline(f, Vector2(dt_x0 + dt_w + 14, dt_y0 + 11), dt_text, HORIZONTAL_ALIGNMENT_LEFT, 120, 11, 3, Color(0.04, 0.02, 0.08, 0.96))
+			draw_string(f, Vector2(dt_x0 + dt_w + 14, dt_y0 + 11), dt_text, HORIZONTAL_ALIGNMENT_LEFT, 120, 11, Color(0.76, 0.84, 1.0))
 
 
 class StyleEmblem extends Control:
-	# Dynamic glowing DMC3 Style Rank Emblem (D -> C -> B -> A -> S -> SS -> SSS)
+	# DMC5 Crystal Ice-Mirror Style Rank Emblem powered by hud_style_emblem.png
 	var rank_letter: String = "D"
 	var rank_title: String = "DISMAL"
-	var rank_color: Color = Color(0.68, 0.72, 0.82)
+	var rank_color: Color = Color(0.72, 0.78, 0.88)
 	var meter_ratio: float = 0.0
 	var combo_hits: int = 0
 	var orbs: int = 0
@@ -196,9 +137,13 @@ class StyleEmblem extends Control:
 	var pulse_t: float = 0.0
 	var hits_label: String = "HITS"
 	var orbs_label: String = "ORBS"
+	var _emblem_tex: Texture2D = null
+
+	func _ready() -> void:
+		_emblem_tex = load("res://assets/ui/hud_style_emblem.png")
 
 	func trigger_rank_pop(is_rank_up: bool) -> void:
-		pop_scale = 1.38 if is_rank_up else 1.15
+		pop_scale = 1.32 if is_rank_up else 1.14
 		flash_alpha = 0.92 if is_rank_up else 0.35
 
 	func _process(delta: float) -> void:
@@ -208,64 +153,72 @@ class StyleEmblem extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		var cx: float = size.x * 0.58
-		var cy: float = 64.0
-		var r: float = 48.0 * pop_scale
+		var cx: float = size.x * 0.54
+		var cy: float = 70.0
+		var sz: float = 132.0 * pop_scale
 
-		# Winged gothic crest behind rank ring
-		var wing_col: Color = Color(rank_color.r, rank_color.g, rank_color.b, 0.25 + 0.12 * sin(pulse_t * 5.0) + flash_alpha * 0.35)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(cx - r * 0.7, cy),
-			Vector2(cx - r * 1.85, cy - 22),
-			Vector2(cx - r * 1.45, cy + 4),
-			Vector2(cx - r * 1.65, cy + 16),
-			Vector2(cx - r * 0.65, cy + 18)
-		]), wing_col)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(cx + r * 0.7, cy),
-			Vector2(cx + r * 1.85, cy - 22),
-			Vector2(cx + r * 1.45, cy + 4),
-			Vector2(cx + r * 1.65, cy + 16),
-			Vector2(cx + r * 0.65, cy + 18)
-		]), wing_col)
+		if _emblem_tex:
+			draw_texture_rect(_emblem_tex, Rect2(cx - sz * 0.5, cy - sz * 0.5, sz, sz), false, Color(1, 1, 1, 0.96))
 
-		# Hexagonal dark steel shield
-		var hex: PackedVector2Array = PackedVector2Array()
-		for i in range(6):
-			var a: float = -PI * 0.5 + i * (TAU / 6.0)
-			hex.append(Vector2(cx + cos(a) * r, cy + sin(a) * r))
-		draw_colored_polygon(hex, Color(0.055, 0.025, 0.085, 0.90))
-		draw_polyline(hex + PackedVector2Array([hex[0]]), Color(0.96, 0.77, 0.32, 0.65 + flash_alpha * 0.35), 2.2, true)
-
-		# Progress decay arc wrapping rank badge
-		draw_arc(Vector2(cx, cy), r + 6.0, -PI * 0.5, TAU - PI * 0.5, 48, Color(0.18, 0.12, 0.24, 0.72), 4.0, true)
+		# Dynamic glowing decay arc inside emblem rim
+		var arc_r: float = sz * 0.34
+		draw_arc(Vector2(cx, cy), arc_r, -PI * 0.5, TAU - PI * 0.5, 48, Color(0.10, 0.14, 0.24, 0.65), 4.0, true)
 		if meter_ratio > 0.01:
-			draw_arc(Vector2(cx, cy), r + 6.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(meter_ratio, 0.0, 1.0), 48, rank_color, 5.2, true)
+			draw_arc(Vector2(cx, cy), arc_r, -PI * 0.5, -PI * 0.5 + TAU * clampf(meter_ratio, 0.0, 1.0), 48, rank_color, 5.0, true)
 
 		if flash_alpha > 0.02:
-			draw_circle(Vector2(cx, cy), r * 1.18, Color(rank_color.r, rank_color.g, rank_color.b, flash_alpha * 0.36))
+			draw_circle(Vector2(cx, cy), sz * 0.42, Color(rank_color.r, rank_color.g, rank_color.b, flash_alpha * 0.34))
 
 		var f: Font = get_theme_default_font()
 		if f:
-			var font_sz: int = 44 if rank_letter.length() == 1 else (34 if rank_letter.length() == 2 else 26)
-			draw_string_outline(f, Vector2(cx - 58, cy + font_sz * 0.35), rank_letter, HORIZONTAL_ALIGNMENT_CENTER, 116, font_sz, 7, Color(0.04, 0.01, 0.05, 0.96))
-			draw_string(f, Vector2(cx - 58, cy + font_sz * 0.35), rank_letter, HORIZONTAL_ALIGNMENT_CENTER, 116, font_sz, rank_color.lightened(flash_alpha * 0.45))
+			var font_sz: int = 44 if rank_letter.length() == 1 else (34 if rank_letter.length() == 2 else 24)
+			draw_string_outline(f, Vector2(cx - 58, cy + font_sz * 0.34), rank_letter, HORIZONTAL_ALIGNMENT_CENTER, 116, font_sz, 7, Color(0.04, 0.02, 0.08, 0.98))
+			draw_string(f, Vector2(cx - 58, cy + font_sz * 0.34), rank_letter, HORIZONTAL_ALIGNMENT_CENTER, 116, font_sz, rank_color.lightened(0.25 + flash_alpha * 0.35))
 
-			# Style Banner below emblem
-			var by: float = 122.0
-			draw_rect(Rect2(cx - 102, by - 14, 204, 22), Color(0.05, 0.02, 0.08, 0.86))
-			draw_line(Vector2(cx - 102, by + 8), Vector2(cx + 102, by + 8), rank_color, 2.2, true)
-			draw_string_outline(f, Vector2(cx - 102, by + 3), rank_title, HORIZONTAL_ALIGNMENT_CENTER, 204, 13, 3, Color.BLACK)
-			draw_string(f, Vector2(cx - 102, by + 3), rank_title, HORIZONTAL_ALIGNMENT_CENTER, 204, 13, rank_color.lightened(0.25))
+			var by: float = 142.0
+			draw_rect(Rect2(cx - 98, by - 14, 196, 22), Color(0.05, 0.04, 0.10, 0.80))
+			draw_line(Vector2(cx - 98, by + 8), Vector2(cx + 98, by + 8), rank_color, 2.2, true)
+			draw_string_outline(f, Vector2(cx - 98, by + 3), rank_title, HORIZONTAL_ALIGNMENT_CENTER, 196, 12, 3, Color.BLACK)
+			draw_string(f, Vector2(cx - 98, by + 3), rank_title, HORIZONTAL_ALIGNMENT_CENTER, 196, 12, rank_color.lightened(0.3))
 
-			# Combo hits & Red Orbs line
 			var stats: String = "%d %s   |   %s %d" % [combo_hits, hits_label, orbs_label, orbs]
-			draw_string_outline(f, Vector2(cx - 118, by + 28), stats, HORIZONTAL_ALIGNMENT_CENTER, 236, 14, 3, Color.BLACK)
-			draw_string(f, Vector2(cx - 118, by + 28), stats, HORIZONTAL_ALIGNMENT_CENTER, 236, 14, Color(0.98, 0.82, 0.36))
+			draw_string_outline(f, Vector2(cx - 116, by + 28), stats, HORIZONTAL_ALIGNMENT_CENTER, 232, 13, 3, Color.BLACK)
+			draw_string(f, Vector2(cx - 116, by + 28), stats, HORIZONTAL_ALIGNMENT_CENTER, 232, 13, Color(0.98, 0.88, 0.44))
+
+
+class SkillRingBtn extends Button:
+	# Circular Genshin × DMC5 filigree skill button powered by hud_skill_ring.png
+	var key_badge: String = "J"
+	var label_short: String = "Slash"
+	var ring_tint: Color = Color(0.22, 0.88, 1.0)
+	var _ring_tex: Texture2D = null
+
+	func _ready() -> void:
+		flat = true
+		custom_minimum_size = Vector2(68, 68)
+		_ring_tex = load("res://assets/ui/hud_skill_ring.png")
+
+	func _draw() -> void:
+		var cx: float = size.x * 0.5
+		var cy: float = size.y * 0.5
+		var r: float = 25.0
+		var hov: bool = is_hovered()
+		var bg_a: float = 0.88 if not disabled else 0.42
+		var bg_c: Color = ring_tint.darkened(0.62 if not hov else 0.42)
+		bg_c.a = bg_a
+		draw_circle(Vector2(cx, cy), r, bg_c)
+		if _ring_tex:
+			draw_texture_rect(_ring_tex, Rect2(cx - 34, cy - 34, 68, 68), false, Color(1, 1, 1, 0.96 if not disabled else 0.45))
+		var f: Font = get_theme_default_font()
+		if f:
+			draw_string_outline(f, Vector2(0, cy + 5), label_short, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, 3, Color(0.03, 0.02, 0.06, 0.95))
+			draw_string(f, Vector2(0, cy + 5), label_short, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color.WHITE if not disabled else Color(0.65, 0.65, 0.72))
+			draw_circle(Vector2(cx, size.y - 8), 9.0, Color(0.06, 0.05, 0.12, 0.92))
+			draw_string(f, Vector2(0, size.y - 4), key_badge, HORIZONTAL_ALIGNMENT_CENTER, size.x, 9, Color(0.98, 0.84, 0.40))
 
 
 class TagWeaponCard extends Control:
-	# Bottom-right Gothic dual-diamond Tag Team & Weapon Indicator
+	# Bottom-right Gothic Sapphire-Diamond frame using hud_portrait_frame.png
 	var primary_name: String = "DeepSeek"
 	var primary_weapon: String = "Twin Runed Daggers"
 	var primary_color: Color = Color(0.18, 0.88, 1.0)
@@ -273,6 +226,10 @@ class TagWeaponCard extends Control:
 	var partner_color: Color = Color(0.75, 0.42, 1.0)
 	var tag_hint: String = "READY [Tab]"
 	var pulse_t: float = 0.0
+	var _frame_tex: Texture2D = null
+
+	func _ready() -> void:
+		_frame_tex = load("res://assets/ui/hud_portrait_frame.png")
 
 	func _process(delta: float) -> void:
 		pulse_t += delta
@@ -281,40 +238,27 @@ class TagWeaponCard extends Control:
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y
-		# Skewed obsidian base frame
 		var pts: PackedVector2Array = PackedVector2Array([
-			Vector2(18, 6),
-			Vector2(w - 4, 6),
-			Vector2(w - 4, h - 6),
-			Vector2(0, h - 6)
+			Vector2(20, 8), Vector2(w - 50, 8), Vector2(w - 50, h - 6), Vector2(0, h - 6)
 		])
-		draw_colored_polygon(pts, Color(0.05, 0.025, 0.08, 0.90))
-		draw_polyline(pts + PackedVector2Array([pts[0]]), primary_color * Color(1, 1, 1, 0.85), 2.0, true)
+		draw_colored_polygon(pts, Color(0.05, 0.04, 0.10, 0.82))
+		draw_polyline(pts + PackedVector2Array([pts[0]]), primary_color * Color(1, 1, 1, 0.82), 1.8, true)
 
-		# Primary diamond icon
-		var dc1: Vector2 = Vector2(w - 42, h * 0.48)
-		var d1: PackedVector2Array = PackedVector2Array([
-			dc1 + Vector2(0, -24), dc1 + Vector2(24, 0), dc1 + Vector2(0, 24), dc1 + Vector2(-24, 0)
-		])
-		draw_colored_polygon(d1, Color(0.08, 0.06, 0.14, 0.98))
-		draw_polyline(d1 + PackedVector2Array([d1[0]]), primary_color, 2.5, true)
-		# Crossed twin blade glyph
-		draw_line(dc1 + Vector2(-10, -10), dc1 + Vector2(10, 10), primary_color.lightened(0.3), 2.6, true)
-		draw_line(dc1 + Vector2(10, -10), dc1 + Vector2(-10, 10), Color(0.96, 0.77, 0.32), 2.2, true)
-
-		# Secondary partner mini-diamond
-		var dc2: Vector2 = Vector2(w - 86, h * 0.56)
-		var d2: PackedVector2Array = PackedVector2Array([
-			dc2 + Vector2(0, -15), dc2 + Vector2(15, 0), dc2 + Vector2(0, 15), dc2 + Vector2(-15, 0)
-		])
-		var has_p: bool = partner_name != ""
-		draw_colored_polygon(d2, Color(0.08, 0.06, 0.14, 0.94))
-		draw_polyline(d2 + PackedVector2Array([d2[0]]), partner_color if has_p else Color(0.4, 0.36, 0.48, 0.65), 1.8, true)
-		if has_p:
-			draw_circle(dc2, 4.5 + sin(pulse_t * 4.0) * 0.8, partner_color)
+		# Large Gothic diamond weapon/character crest using hud_portrait_frame.png
+		var dc: Vector2 = Vector2(w - 44, h * 0.5)
+		draw_colored_polygon(PackedVector2Array([
+			dc + Vector2(0, -28), dc + Vector2(28, 0), dc + Vector2(0, 28), dc + Vector2(-28, 0)
+		]), Color(0.07, 0.08, 0.16, 0.94))
+		draw_line(dc + Vector2(-11, -11), dc + Vector2(11, 11), primary_color.lightened(0.3), 2.8, true)
+		draw_line(dc + Vector2(11, -11), dc + Vector2(-11, 11), Color(0.96, 0.80, 0.34), 2.2, true)
+		if _frame_tex:
+			draw_texture_rect(_frame_tex, Rect2(dc.x - 42, dc.y - 42, 84, 84), false)
 
 		var f: Font = get_theme_default_font()
 		if f:
-			draw_string(f, Vector2(20, 27), primary_name, HORIZONTAL_ALIGNMENT_RIGHT, w - 130, 13, Color(0.98, 0.97, 1.0))
-			draw_string(f, Vector2(20, 45), primary_weapon, HORIZONTAL_ALIGNMENT_RIGHT, w - 130, 11, primary_color.lightened(0.25))
-			draw_string(f, Vector2(20, 62), tag_hint, HORIZONTAL_ALIGNMENT_RIGHT, w - 130, 11, Color(0.96, 0.77, 0.32) if has_p else Color(0.56, 0.52, 0.66))
+			draw_string_outline(f, Vector2(14, 29), primary_name, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 13, 2, Color.BLACK)
+			draw_string(f, Vector2(14, 29), primary_name, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 13, Color(0.98, 0.98, 1.0))
+			draw_string_outline(f, Vector2(14, 46), primary_weapon, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 11, 2, Color.BLACK)
+			draw_string(f, Vector2(14, 46), primary_weapon, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 11, primary_color.lightened(0.28))
+			draw_string_outline(f, Vector2(14, 62), tag_hint, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 11, 2, Color.BLACK)
+			draw_string(f, Vector2(14, 62), tag_hint, HORIZONTAL_ALIGNMENT_RIGHT, w - 110, 11, Color(0.98, 0.84, 0.38) if partner_name != "" else Color(0.74, 0.78, 0.88))

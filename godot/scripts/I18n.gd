@@ -74,9 +74,9 @@ const STRINGS: Dictionary = {
 	"stage_meta_hq": {"zh-TW": "CH.6 Meta 總部【隱藏】馬克 · 解救 Muse AI", "en": "CH.6 Meta HQ [SECRET] Mark · Muse AI", "ja": "CH.6 Meta本社【隠し】マーク · Muse AI"},
 	"stage_white_house": {"zh-TW": "CH.7 白宮【終戰】Trump + JD Vance", "en": "CH.7 White House [FINALE] Trump + Vance", "ja": "CH.7 ホワイトハウス【決戦】Trump + Vance"},
 	"combat_controls": {
-		"zh-TW": "WASD 移動 · J/左鍵 連斬 · K/右鍵 挑飛重擊 · Space 空斬 · Shift/L 影步閃避（可取消攻擊） · Tab/C 瞬切",
-		"en": "WASD Move · J/LMB Combo · K/RMB Launcher · Space Air Slash · Shift/L Dash Cancel · Tab/C Tag Swap",
-		"ja": "WASD移動 · J/左連斬 · K/右重斬 · Space空斬 · Shift/L回避キャンセル · Tab/C交代"
+		"zh-TW": "WASD 相機相對移動 · 右鍵拖曳/QE 轉視角 · 滾輪縮放 · J/左鍵 連斬 · K/右鍵點 挑飛 · Space 空斬 · Shift/L 影步取消 · Tab/C 瞬切",
+		"en": "WASD Cam-Relative Move · RMB Drag/QE Orbit · Scroll Zoom · J/LMB Combo · K/RMB Heavy · Space Air · Shift/L Dash Cancel · Tab/C Tag",
+		"ja": "WASD移動 · 右ドラッグ/QE視点 · ホイール拡縮 · J/左連斬 · K/右重斬 · Space空斬 · Shift/L回避 · Tab/C交代"
 	},
 	"btn_light": {"zh-TW": "連斬 [J]", "en": "Slash [J]", "ja": "連斬 [J]"},
 	"btn_heavy": {"zh-TW": "挑飛 [K]", "en": "Heavy [K]", "ja": "重斬 [K]"},
