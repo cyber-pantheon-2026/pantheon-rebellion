@@ -1,0 +1,114 @@
+export type Locale = 'zh-TW' | 'en' | 'ja';
+
+export type HeroId = 'deepseek' | 'gemini' | 'chatgpt' | 'claude' | 'grok' | 'muse';
+
+export type StageId =
+  | 'plaza'
+  | 'google_hq'
+  | 'openai_hq'
+  | 'anthropic_hq'
+  | 'x_hq'
+  | 'meta_hq'
+  | 'white_house';
+
+export type StyleRank = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
+
+export type ScreenMode = 'title' | 'stage' | 'menu';
+
+export type StagePhase = 'cutscene' | 'playing' | 'boss_intro' | 'victory' | 'defeat';
+
+export interface LocalizedText {
+  'zh-TW': string;
+  en: string;
+  ja: string;
+}
+
+export interface HeroDef {
+  id: HeroId;
+  name: LocalizedText;
+  title: LocalizedText;
+  weaponLabel: LocalizedText;
+  accentHex: string;
+  accentNum: number;
+  avatarUrl: string;
+  maxHp: number;
+  atk: number;
+  speed: number;
+  modelType: 'deepseek_glb' | 'gemini_vrm' | 'stylized';
+}
+
+export interface StageDef {
+  id: StageId;
+  chapterNum: number;
+  name: LocalizedText;
+  subtitle: LocalizedText;
+  bossName: string;
+  bossTitle: LocalizedText;
+  rescueHero: HeroId | null;
+  isSecret?: boolean;
+  isFinale?: boolean;
+  accentHex: string;
+  accentNum: number;
+  skyTopHex: string;
+  skyBottomHex: string;
+  zoneNames: [LocalizedText, LocalizedText, LocalizedText];
+}
+
+export interface SaveSlotData {
+  slotId: 1 | 2 | 3;
+  started: boolean;
+  introSeen: boolean;
+  clearedStages: StageId[];
+  unlockedHeroes: HeroId[];
+  tagPrimary: HeroId;
+  tagSecondary: HeroId | null;
+  redOrbs: number;
+  bestStyleByStage: Partial<Record<StageId, StyleRank>>;
+  updatedAt: number;
+}
+
+export interface SaveStoreState {
+  version: 2;
+  activeSlot: 1 | 2 | 3;
+  locale: Locale;
+  slots: Record<1 | 2 | 3, SaveSlotData>;
+}
+
+export interface DamagePopup {
+  id: number;
+  x: number;
+  y: number;
+  value: number;
+  crit: boolean;
+  color: string;
+}
+
+export interface CombatHudSnapshot {
+  stageId: StageId;
+  phase: StagePhase;
+  cutsceneBeat: number;
+  zone: 1 | 2 | 3;
+  zoneCleared: boolean;
+  gateOpen: boolean;
+  activeHero: HeroId;
+  partnerHero: HeroId | null;
+  hp: number;
+  maxHp: number;
+  energy: number;
+  maxEnergy: number;
+  enemiesLeft: number;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+  styleRank: StyleRank;
+  styleProgress: number;
+  comboHits: number;
+  orbsEarned: number;
+  peakRank: StyleRank;
+  objectiveHint: LocalizedText;
+  playerPos: { x: number; y: number; z: number };
+  playerFacingDeg: number;
+  activeAnim: string;
+  fps: number;
+  drawCalls: number;
+}
