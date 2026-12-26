@@ -126,26 +126,80 @@ export function buildChapterBackdrop(
       group.add(plaza);
     });
   } else if (stageId === 'google_hq') {
-    // CH.2 Google Astral HQ — Luminous rainbow glass TPU dome + floating orbital crystal rings!
-    group.add(makeSkyBackdropSphere('#0d2252', '#2f6fc4', '#0e172e'));
-    const domeMat = new THREE.MeshStandardMaterial({
-      color: 0x3b82f6,
-      emissive: 0x1d4ed8,
-      emissiveIntensity: 0.45,
-      normalMap: metalMaps.normalMap,
-      roughness: 0.18,
-      metalness: 0.8,
-      transparent: true,
-      opacity: 0.72,
-    });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(6.8, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
-    dome.position.set(0, -0.2, -11.5);
-    group.add(dome);
+    // CH.2 Google Astral HQ — Sleek modern glass-and-titanium circular tech atrium (NO giant blue ball!)
+    group.add(makeSkyBackdropSphere('#0b1936', '#1e3a6e', '#0c1326'));
 
+    const titaniumMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      normalMap: metalMaps.normalMap,
+      roughnessMap: metalMaps.roughnessMap,
+      roughness: 0.24,
+      metalness: 0.78,
+    });
+    const glassPanelMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.28,
+      roughness: 0.12,
+      metalness: 0.55,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+    });
+    const stripMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    });
+
+    // Semi-circular colonnade of 9 tall architectural titanium pillars + frosted glass curtain panels
+    const atriumR = 11.4;
+    const atriumCenterZ = -2.2;
+    const pillarCount = 9;
+    for (let i = 0; i < pillarCount; i++) {
+      const ang = Math.PI * 0.15 + (i / (pillarCount - 1)) * Math.PI * 0.7;
+      const px = Math.cos(ang) * atriumR;
+      const pz = atriumCenterZ - Math.sin(ang) * atriumR;
+
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.68, 10.5, 0.88), titaniumMat);
+      col.position.set(px, 5.0, pz);
+      col.lookAt(0, 5.0, atriumCenterZ);
+      group.add(col);
+
+      // Recessed cyan vertical light strip on inner pillar face
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 9.2, 0.12), stripMat);
+      strip.position.set(px * 0.955, 4.9, atriumCenterZ + (pz - atriumCenterZ) * 0.955);
+      strip.lookAt(0, 4.9, atriumCenterZ);
+      group.add(strip);
+
+      // Architectural glass bay linking consecutive pillars
+      if (i < pillarCount - 1) {
+        const nextAng = Math.PI * 0.15 + ((i + 1) / (pillarCount - 1)) * Math.PI * 0.7;
+        const midAng = (ang + nextAng) * 0.5;
+        const gx = Math.cos(midAng) * atriumR;
+        const gz = atriumCenterZ - Math.sin(midAng) * atriumR;
+        const glassBay = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 8.6), glassPanelMat);
+        glassBay.position.set(gx, 4.6, gz);
+        glassBay.lookAt(0, 4.6, atriumCenterZ);
+        group.add(glassBay);
+      }
+    }
+
+    // Elevated circular skywalk ring + upper architectural canopy ring
+    for (const ringY of [5.4, 9.8]) {
+      const skyRing = new THREE.Mesh(new THREE.TorusGeometry(atriumR, 0.34, 10, 48, Math.PI * 0.82), titaniumMat);
+      skyRing.rotation.x = Math.PI / 2;
+      skyRing.rotation.z = Math.PI * 0.09;
+      skyRing.position.set(0, ringY, atriumCenterZ);
+      group.add(skyRing);
+    }
+
+    // Subtle floating high-altitude 4-color geometric orbital halo rings overhead
     const gColors = [0x4285f4, 0xea4335, 0xfbbc05, 0x34a853];
     for (let i = 0; i < 4; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(5.6 + i * 0.72, 0.09, 10, 48),
+        new THREE.TorusGeometry(4.4 + i * 0.55, 0.045, 8, 48),
         new THREE.MeshStandardMaterial({
           color: gColors[i],
           emissive: gColors[i],
@@ -154,19 +208,11 @@ export function buildChapterBackdrop(
           metalness: 0.7,
         }),
       );
-      ring.position.set(0, 3.8, -11.5);
-      ring.rotation.x = 0.45 + i * 0.24;
-      ring.rotation.y = i * 0.4;
+      ring.position.set(0, 7.6, -10.5);
+      ring.rotation.x = Math.PI * 0.42 + i * 0.12;
+      ring.rotation.y = i * 0.35;
       group.add(ring);
-      animatedSpinners.push({ obj: ring, speed: (i % 2 === 0 ? 1 : -1) * (0.28 + i * 0.08), axis: 'z' });
-    }
-    for (const side of [-1, 1]) {
-      const pylon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.65, 9.0, 12),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, normalMap: metalMaps.normalMap, metalness: 0.65, roughness: 0.25 }),
-      );
-      pylon.position.set(side * 7.8, 4.3, -9.8);
-      group.add(pylon);
+      animatedSpinners.push({ obj: ring, speed: (i % 2 === 0 ? 1 : -1) * (0.22 + i * 0.06), axis: 'z' });
     }
   } else if (stageId === 'openai_hq') {
     // CH.3 OpenAI Silver Spire — Pure white geometric hexagonal spires + rotating silver knot emblem!

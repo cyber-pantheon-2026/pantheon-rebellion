@@ -374,6 +374,7 @@ export const CONTROL_GUIDE_ROWS: ReadonlyArray<{
   { keyLabel: 'SPACE', action: { 'zh-TW': '跳躍（空中按J/K空斬）', en: 'Jump (Mid-Air J/K)', ja: 'ジャンプ（空中J/K）' } },
   { keyLabel: 'TAB / C', action: { 'zh-TW': '雙人瞬切連攜', en: '2-Hero Tag Swap', ja: '双人瞬間交代' } },
   { keyLabel: 'Q / E', action: { 'zh-TW': '鍵盤左右旋轉鏡頭', en: 'Orbit Camera Left / Right', ja: 'カメラ左右回転' } },
+  { keyLabel: 'M', action: { 'zh-TW': '開啟 / 關閉區域大地圖', en: 'Toggle Local Area Map', ja: 'エリアマップ開閉' } },
   { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '右鍵拖曳旋轉 / 縮放', en: 'Mouse Orbit / Zoom', ja: '右ドラッグ回転 / ズーム' } },
   { keyLabel: 'F3 / ESC', action: { 'zh-TW': 'Unity Debug 面板 / 暫停', en: 'Debug Panel / Pause', ja: 'デバッグ / ポーズ' } },
 ];
@@ -388,9 +389,9 @@ export const UI_TEXT = {
   titleStartGame: { 'zh-TW': 'START GAME · 開始遊戲', en: 'START GAME', ja: 'START GAME・ゲーム開始' },
   titleOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・オプション' },
   titlePressHint: {
-    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.0',
-    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.0',
-    ja: 'CYBER PANTHEON 製作委員会 · V3.0',
+    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.1',
+    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.1',
+    ja: 'CYBER PANTHEON 製作委員会 · V3.1',
   },
   difficultyHeading: {
     'zh-TW': '選擇挑戰難度',

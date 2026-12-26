@@ -3,6 +3,7 @@ import { DebugInspector } from './components/DebugInspector';
 import { DmcHud } from './components/DmcHud';
 import { DualHeroMenuOverlay } from './components/DualHeroMenuOverlay';
 import { LoadingScreen, type LoadingScreenState } from './components/LoadingScreen';
+import { LocalAreaMap } from './components/LocalAreaMap';
 import { OptionsPanel } from './components/OptionsPanel';
 import { DIFFICULTIES, getStageDef, pickText, UI_TEXT } from './data/gameData';
 import { getAssetCacheStats, type AssetCacheStats } from './engine/assetCache';
@@ -69,6 +70,7 @@ export const App: React.FC = () => {
   const [hud, setHud] = useState<CombatHudSnapshot | null>(null);
   const [popups, setPopups] = useState<DamagePopup[]>([]);
   const [driveStatus, setDriveStatus] = useState<string>('');
+  const [mapOpen, setMapOpen] = useState<boolean>(false);
   const [debugState, setDebugState] = useState<DebugOverlayState>({
     open: false,
     showColliders: false,
@@ -225,6 +227,7 @@ export const App: React.FC = () => {
   // Mount & manage 3D Stage Engine (with Cinematic Preloader LoadingScreen & 2-Frame Warmup Gate!)
   useEffect(() => {
     if (mode !== 'stage') {
+      setMapOpen(false);
       setLoadingState((prev) => (prev.visible ? { ...prev, visible: false, fadingOut: false } : prev));
       return;
     }
@@ -265,6 +268,15 @@ export const App: React.FC = () => {
         },
         onToggleDebugPanel: () => {
           setDebugState((prev) => ({ ...prev, open: !prev.open }));
+        },
+        onToggleMap: () => {
+          rebellionAudio.play('click');
+          setMapOpen((prev) => !prev);
+        },
+        isMapOpen: () => document.querySelector('[data-testid="local-area-map"]') !== null,
+        onCloseMap: () => {
+          rebellionAudio.play('click');
+          setMapOpen(false);
         },
         onBootProgress: (p) => {
           if (p.ready) {
@@ -666,6 +678,17 @@ export const App: React.FC = () => {
             onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
           />
         )}
+        {hud && (
+          <LocalAreaMap
+            open={mapOpen}
+            hud={hud}
+            locale={locale}
+            onClose={() => {
+              rebellionAudio.play('click');
+              setMapOpen(false);
+            }}
+          />
+        )}
         <LoadingScreen state={loadingState} locale={locale} />
         {optionsOpen && (
           <OptionsPanel
@@ -701,6 +724,10 @@ export const App: React.FC = () => {
             onMobileMove={(x, y) => stageEngineRef.current?.setMobileMove(x, y)}
             onTogglePause={() => stageEngineRef.current?.togglePause()}
             onToggleDebug={() => setDebugState((prev) => ({ ...prev, open: !prev.open }))}
+            onToggleMap={() => {
+              rebellionAudio.play('click');
+              setMapOpen((prev) => !prev);
+            }}
             onResume={() => stageEngineRef.current?.setPaused(false)}
             onCheckpoint={() => stageEngineRef.current?.restartCurrentZone()}
             onOpenOptions={() => {
@@ -747,6 +774,17 @@ export const App: React.FC = () => {
             onFillUltimate={() => stageEngineRef.current?.getDebugApi().fillUltimate()}
             onTeleportZone2={() => stageEngineRef.current?.getDebugApi().teleportToZone(2)}
             onClose={() => setDebugState((prev) => ({ ...prev, open: false }))}
+          />
+        )}
+        {hud && (
+          <LocalAreaMap
+            open={mapOpen}
+            hud={hud}
+            locale={locale}
+            onClose={() => {
+              rebellionAudio.play('click');
+              setMapOpen(false);
+            }}
           />
         )}
         <LoadingScreen state={loadingState} locale={locale} />

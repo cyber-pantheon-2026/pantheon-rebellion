@@ -24,6 +24,7 @@ interface DmcHudProps {
   onMobileMove: (x: number, y: number) => void;
   onTogglePause: () => void;
   onToggleDebug: () => void;
+  onToggleMap: () => void;
   onResume: () => void;
   onCheckpoint: () => void;
   onOpenOptions: () => void;
@@ -44,6 +45,7 @@ export const DmcHud: React.FC<DmcHudProps> = ({
   onMobileMove,
   onTogglePause,
   onToggleDebug,
+  onToggleMap,
   onResume,
   onCheckpoint,
   onOpenOptions,
@@ -219,15 +221,35 @@ export const DmcHud: React.FC<DmcHudProps> = ({
           </div>
         </div>
 
-        {/* [L] Ultimate Charge Gauge Bar */}
-        <div className={`dmc-ult-bar ${ultReady ? 'is-ready' : ''}`} data-testid="ultimate-gauge">
-          <div className="dmc-ult-head">
-            <span>{ultReady ? '⚡ [L] 奧義就緒 READY!' : '[L] 蓄力奧義 CHARGE'}</span>
-            <strong>{Math.round(ultPct)}%</strong>
+        {/* 5-Gem Jeweled Ultimate Gauge (20% per gem; all 5 lit = [L] Ultimate Ready!) */}
+        <div
+          className={`dmc-ult-gems-row ${ultReady ? 'is-ready' : ''}`}
+          data-testid="ultimate-gauge"
+          title={`[L] Ultimate ${Math.round(ultPct)}%`}
+        >
+          <div className="dmc-ult-gems-track">
+            {[0, 1, 2, 3, 4].map((idx) => {
+              const segStart = idx * 20;
+              const segFill = Math.max(0, Math.min(1, (ultPct - segStart) / 20));
+              const isLit = segFill >= 1;
+              return (
+                <div
+                  key={idx}
+                  className={`dmc-ult-gem ${isLit ? 'is-lit' : segFill > 0 ? 'is-charging' : ''}`}
+                  data-testid={`ult-gem-${idx}`}
+                >
+                  <span
+                    className="dmc-ult-gem-fill"
+                    style={{ height: `${Math.round(segFill * 100)}%` }}
+                  />
+                  <span className="dmc-ult-gem-facet" />
+                </div>
+              );
+            })}
           </div>
-          <div className="dmc-ult-track">
-            <div className="dmc-ult-fill" style={{ width: `${ultPct}%` }} />
-          </div>
+          <span className={`dmc-ult-key-crest ${ultReady ? 'is-ready' : ''}`}>
+            {ultReady ? '✦ L' : 'L'}
+          </span>
         </div>
 
         {/* Zone 2 Destructible Gate Generator HP Bar */}
@@ -247,19 +269,6 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                 }}
               />
             </div>
-          </div>
-        )}
-
-        {/* Multi-Zone Progress Pill + Dynamic Waypoint Objective (respects Show Tutorials) */}
-        {showTutorials && (
-          <div className="dmc-zone-card" data-testid="zone-indicator">
-            <div className="dmc-zone-head">
-              <span className="dmc-zone-badge">ZONE {hud.zone}/3</span>
-              <span className="dmc-zone-name">
-                {pickText(stageDef.zoneNames[hud.zone - 1], locale)}
-              </span>
-            </div>
-            <div className="dmc-zone-objective">{pickText(hud.objectiveHint, locale)}</div>
           </div>
         )}
       </div>
@@ -310,6 +319,14 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             <span>◆ {hud.orbsEarned}</span>
           </div>
           <div className="dmc-top-btns">
+            <button
+              type="button"
+              className="reb-mini-btn"
+              onClick={onToggleMap}
+              data-testid="hud-map-btn"
+            >
+              🗺 M
+            </button>
             <button
               type="button"
               className="reb-mini-btn"

@@ -134,7 +134,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ state, locale }) =
           <div className="loading-dock-header">
             <div className="loading-dock-titles">
               <div className="loading-kicker">
-                <span>CYBER PANTHEON · V3.0 PRELOADER</span>
+                <span>CYBER PANTHEON · V3.1 PRELOADER</span>
                 <span className="loading-art-caption">· {caption}</span>
               </div>
               <h2 className="loading-stage-title">{state.stageTitle}</h2>

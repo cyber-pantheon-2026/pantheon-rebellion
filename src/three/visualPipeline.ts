@@ -187,6 +187,10 @@ export function upgradeMaterialVisuals(
       std.roughnessMap = maps.roughnessMap;
     }
     std.needsUpdate = true;
+  } else if (std.normalMap && opts.normalScale !== undefined) {
+    // Also honor explicit normalScale boost on GLB-embedded PBR normal maps (e.g. crisp cobblestone relief!)
+    std.normalScale = new THREE.Vector2(opts.normalScale, opts.normalScale);
+    std.needsUpdate = true;
   }
   if (typeof std.envMapIntensity === 'number') {
     std.envMapIntensity = opts.pbrLitOnly

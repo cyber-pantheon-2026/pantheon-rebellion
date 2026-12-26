@@ -6,6 +6,7 @@ export interface DebugCircleCollider {
   z: number;
   r: number;
   h?: number;
+  kind?: 'wall' | 'platform';
 }
 
 export interface DebugBoxCollider {
@@ -152,11 +153,13 @@ export class UnityDebugVisualizer {
     this.clearGroup(this.staticGroup);
 
     for (const c of circles) {
-      const h = c.h ?? 3.2;
+      const h = c.h ?? (c.kind === 'platform' ? 0.56 : 3.2);
       const geo = new THREE.CylinderGeometry(c.r, c.r, h, 20);
-      const fill = new THREE.Mesh(geo, this.wallFillMat);
+      const fillMat = c.kind === 'platform' ? this.platformFillMat : this.wallFillMat;
+      const wireMat = c.kind === 'platform' ? this.platformWireMat : this.wallWireMat;
+      const fill = new THREE.Mesh(geo, fillMat);
       fill.position.set(c.x, h * 0.5, c.z);
-      const wire = new THREE.Mesh(geo.clone(), this.wallWireMat);
+      const wire = new THREE.Mesh(geo.clone(), wireMat);
       wire.position.copy(fill.position);
       this.staticGroup.add(fill, wire);
     }

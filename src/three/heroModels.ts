@@ -251,10 +251,11 @@ export const VRM_HERO_PACKS: Partial<Record<HeroId, VrmMixamoPackConfig>> = {
     targetHeight: 1.56,
     weapon: {
       glbUrl: './assets/models/starlight_wand.glb',
-      scale: 0.92,
-      pivotPos: [0.32, 0.72, 0.14],
-      pivotRot: [0.14, 0.06, -0.2],
-      offsetY: -0.22,
+      scale: 0.88,
+      attachBoneName: 'J_Bip_R_Hand',
+      pivotPos: [-0.05, -0.01, 0.02],
+      pivotRot: [0.15, 0.08, -0.22],
+      offsetY: 0.2,
     },
   },
   chatgpt: {
@@ -351,7 +352,7 @@ async function loadVrmWithMixamoRig(
         ? vrm.scene.getObjectByName(pack.weapon.attachBoneName)
         : null;
       if (handBone) {
-        // Mount directly onto raw Mixamo hand bone (e.g. J_Bip_R_Hand for ChatGPT's Dragon Lance!)
+        // Mount directly onto raw Mixamo hand bone (e.g. J_Bip_R_Hand for Gemini Wand & ChatGPT Lance!)
         // Compensate parent vrm.scene scale so weapon preserves true world-meter proportions!
         wandPivot.scale.setScalar(1 / Math.max(0.2, scale));
         handBone.add(wandPivot);
@@ -362,6 +363,25 @@ async function loadVrmWithMixamoRig(
       }
     } else {
       modelRoot.add(vrm.scene);
+    }
+
+    // Collect right-hand finger bones so heroes gripping a bone-mounted wand/lance naturally curl fingers!
+    const gripFingerBones: THREE.Object3D[] = [];
+    if (weaponAttachedToBone) {
+      const fingerNames = [
+        'J_Bip_R_Index1',
+        'J_Bip_R_Index2',
+        'J_Bip_R_Middle1',
+        'J_Bip_R_Middle2',
+        'J_Bip_R_Ring1',
+        'J_Bip_R_Ring2',
+        'J_Bip_R_Little1',
+        'J_Bip_R_Little2',
+      ];
+      for (const fn of fingerNames) {
+        const b = vrm.scene.getObjectByName(fn);
+        if (b) gripFingerBones.push(b);
+      }
     }
 
     const animClips = animGltf?.animations ?? [];
@@ -443,8 +463,11 @@ async function loadVrmWithMixamoRig(
               if (actions.Run.getEffectiveWeight() <= 0.001) actions.Run.stop();
             }
           }
-          // Exact VRoid Mixamo update order: raw bone mixer -> expressions -> 64 SpringBones!
+          // Exact VRoid Mixamo update order: raw bone mixer -> gentle weapon grip curl -> expressions -> 64 SpringBones!
           mixer.update(dt);
+          for (const fb of gripFingerBones) {
+            fb.rotation.z = -0.68;
+          }
           vrm.expressionManager?.update();
           vrm.springBoneManager?.update(dt);
 

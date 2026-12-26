@@ -166,4 +166,10 @@ export interface CombatHudSnapshot {
   triggerCount: number;
   generatorHp: number | null;
   generatorMaxHp: number | null;
+  mapEntities: {
+    enemies: Array<{ x: number; z: number; isBoss: boolean }>;
+    crates: Array<{ x: number; z: number; heals: boolean }>;
+    generator: { x: number; z: number } | null;
+    objective: { x: number; z: number; label: string } | null;
+  };
 }

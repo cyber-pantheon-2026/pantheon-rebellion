@@ -67,6 +67,23 @@ interface CircleCollider {
   x: number;
   z: number;
   r: number;
+  h?: number;
+  kind?: 'wall' | 'platform';
+}
+
+interface PooledEnemySlot {
+  isBoss: boolean;
+  isHeavy: boolean;
+  root: THREE.Group;
+  visual: EnemyVisualHandle;
+  telegraphRing: THREE.Mesh;
+  inUse: boolean;
+}
+
+interface PooledCrateSlot {
+  heals: boolean;
+  root: THREE.Group;
+  inUse: boolean;
 }
 
 interface BoxCollider {
@@ -182,6 +199,9 @@ export interface StageEngineCallbacks {
   onDamagePopup: (popup: DamagePopup) => void;
   onStageFinished: (victory: boolean, peakRank: StyleRank, orbs: number) => void;
   onToggleDebugPanel?: () => void;
+  onToggleMap?: () => void;
+  isMapOpen?: () => boolean;
+  onCloseMap?: () => void;
   onBootProgress?: (p: StageBootProgress) => void;
 }
 
@@ -305,7 +325,12 @@ export class RebellionStageEngine {
   private alertLightL!: THREE.PointLight;
   private alertLightR!: THREE.PointLight;
   private readonly debugViz = new UnityDebugVisualizer();
-  private readonly sunOffset = new THREE.Vector3(28, 16.5, 11);
+  private readonly sunOffset = new THREE.Vector3(30, 14.5, 10);
+
+  // Pre-Warmed Zero-Freeze Enemy, Crate & Generator Object Pools (compiled during Loading Screen!)
+  private enemyPool: PooledEnemySlot[] = [];
+  private cratePool: PooledCrateSlot[] = [];
+  private prewarmedGenerator: GateGeneratorUnit | null = null;
 
   // Settings & Performance Quality State
   private invertCameraX = false;
@@ -452,7 +477,8 @@ export class RebellionStageEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06 * settings.gamma;
-    this.renderer.shadowMap.enabled = !softwareGpu && this.quality !== 'low';
+    // ALWAYS keep crisp 1024 PCFShadowMap enabled so characters, buildings & lamps cast deep dusk shadows!
+    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -602,29 +628,32 @@ export class RebellionStageEngine {
 
     this.callbacks.onBootProgress?.({
       percent: 92,
-      currentFile: 'Baking Local CubeCamera Reflection Probe...',
+      currentFile: 'Pre-Warming All Zone Enemies & Reflection Probe...',
       currentFromCache: true,
       cachedHits: lastCachedHits,
       totalFiles,
-      phaseText: 'BAKING REFLECTION PROBE',
+      phaseText: 'PRE-WARMING ENEMY POOL',
     });
+    this.prewarmEnemyAndPropPools();
     this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
 
     this.callbacks.onBootProgress?.({
       percent: 96,
-      currentFile: 'Warming Up GPU Shaders (2 Frames)...',
+      currentFile: 'Warming Up GPU Shaders (All Pools + Shadows)...',
       currentFromCache: true,
       cachedHits: lastCachedHits,
       totalFiles,
       phaseText: 'WARMING UP GPU SHADERS',
     });
 
-    // Warm up active GPU shaders with 2 real rendered frames + gl.finish() GPU sync BEFORE fading out LoadingScreen!
+    // Warm up active GPU shaders + ALL pre-warmed enemy/boss/prop SkinnedMesh & Shadow programs BEFORE fading out LoadingScreen!
+    this.setPooledEntitiesWarmupVisible(true);
     this.updateCutsceneCamera(0.001);
     this.renderer.info.reset();
     this.post.render(0.016);
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     if (this.disposed) return;
+    this.setPooledEntitiesWarmupVisible(false);
     this.renderer.info.reset();
     this.post.render(0.016);
     this.lastDrawCalls = this.renderer.info.render.calls;
@@ -682,9 +711,10 @@ export class RebellionStageEngine {
     this.post.setSize(w, h);
     this.post.setEnabled(!effectiveLow);
 
-    this.renderer.shadowMap.enabled = !effectiveLow;
+    // Keep crisp 1024 dusk shadows ON even under Auto-Perf / LOW (only disable heavy post-processing & high DPR)!
+    this.renderer.shadowMap.enabled = true;
     if (this.sunLight) {
-      this.sunLight.castShadow = !effectiveLow;
+      this.sunLight.castShadow = true;
     }
     this.pushHud();
   }
@@ -746,6 +776,8 @@ export class RebellionStageEngine {
       '#1a1328',
     );
     this.scene.environment = this.envTex;
+    // Lower IBL environment intensity so golden-hour shadow sides stay rich, deep & moody!
+    this.scene.environmentIntensity = 0.36;
 
     const skyDome = createSunsetSkyDome(
       this.stageDef.skyTopHex,
@@ -757,28 +789,28 @@ export class RebellionStageEngine {
     this.skyDomeFallback = skyDome;
     this.scene.add(skyDome);
 
-    // Dramatically lowered Golden-Hour Dusk ambient light so shadow sides show rich cinematic depth!
-    const hemi = new THREE.HemisphereLight(0xffcda0, 0x261d3b, 0.34);
+    // Deep Golden-Hour Dusk ambient light so characters, buildings & lamps cast dark, crisp long shadows!
+    const hemi = new THREE.HemisphereLight(0xffcda0, 0x1a122b, 0.18);
     this.scene.add(hemi);
 
-    // Warm golden angled sunset sun shining low from the right (+X) casting crisp diagonal shadows!
-    this.sunLight = new THREE.DirectionalLight(0xffb46b, 2.65);
+    // Strong angled golden sunset sun shining low from the right (+X) casting vivid diagonal shadows!
+    this.sunLight = new THREE.DirectionalLight(0xffac59, 3.1);
     this.sunLight.position.copy(this.sunOffset);
-    configureCrispSunShadow(this.sunLight, 28);
+    configureCrispSunShadow(this.sunLight, 26, 1024);
     this.sunLight.shadow.bias = -0.00022;
-    this.sunLight.shadow.normalBias = 0.052;
-    this.sunLight.shadow.radius = 2.8;
+    this.sunLight.shadow.normalBias = 0.046;
+    this.sunLight.shadow.radius = 2.0;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Cool indigo-violet dusk fill bounce from the opposite left shadow side
-    this.rimLight = new THREE.DirectionalLight(0x7c8cf8, 0.68);
+    // Subtle cool indigo-violet shadow bounce (never washes out dark dusk shadows!)
+    this.rimLight = new THREE.DirectionalLight(0x6d7ef2, 0.32);
     this.rimLight.position.set(-20, 10, -14);
     this.scene.add(this.rimLight);
 
     // Subtle warm lantern rim around active hero
-    const heroFill = new THREE.PointLight(0xffbe7b, 1.15, 11);
-    heroFill.position.set(0.8, 2.3, 1.4);
+    const heroFill = new THREE.PointLight(0xffbe7b, 0.55, 9);
+    heroFill.position.set(0.8, 2.2, 1.4);
     this.playerGroup.add(heroFill);
 
     // Cutscene Red-Alert Warning Strobe Lights (sweeping crimson sirens during lockdown phase!)
@@ -834,29 +866,39 @@ export class RebellionStageEngine {
     this.worldGroup.add(this.fountainWave);
 
     // === MILLIMETER-EXACT 3D PHYSICAL COLLIDERS FROM freedom_plaza.glb (plazaColliders.json) ===
-    // 1. Central Plaza Fountain + All 12 Octagonal Tree Planters (jumpable topY = 0.56m!) + Lamps + Zone 2 Pillars
+    // 1. Central Plaza Fountain + 12 Octagonal Tree Planters (Orange 0.56m jumpable platforms + slim 0.30m tree trunks!) + Slim Lamps
     this.circleColliders.push(
       {
         x: plazaCollidersData.fountain.centerX,
         z: plazaCollidersData.fountain.centerZ,
         r: plazaCollidersData.fountain.radius,
+        h: 1.4,
+        kind: 'wall',
       },
+      // All 12 octagonal brick tree planters as Orange jumpable 0.56m platforms (NOT 3.2m giant red cylinders!)
       ...plazaCollidersData.planters_oct.map((p) => ({
         x: (p.minX + p.maxX) * 0.5,
         z: (p.minZ + p.maxZ) * 0.5,
         r: p.radius,
+        h: p.topY,
+        kind: 'platform' as const,
       })),
-      { x: -6.4, z: 5.8, r: 0.42 },
-      { x: 6.4, z: 5.8, r: 0.42 },
-      { x: -6.4, z: -6.2, r: 0.42 },
-      { x: 6.4, z: -6.2, r: 0.42 },
-      { x: -5.6, z: -28.0, r: 0.95 }, // Zone 2 Arch 1 pillars
-      { x: 5.6, z: -28.0, r: 0.95 },
-      { x: -5.6, z: -43.0, r: 0.95 }, // Zone 2 Arch 2 pillars
-      { x: 5.6, z: -43.0, r: 0.95 },
+      // Slim solid tree-trunk cores (<= 0.30m) centered inside each planter
+      ...plazaCollidersData.planters_oct.map((p) => ({
+        x: (p.minX + p.maxX) * 0.5,
+        z: (p.minZ + p.maxZ) * 0.5,
+        r: 0.3,
+        h: 3.4,
+        kind: 'wall' as const,
+      })),
+      // Slim streetlamp post bases (<= 0.32m)
+      { x: -6.4, z: 5.8, r: 0.32, h: 3.6, kind: 'wall' },
+      { x: 6.4, z: 5.8, r: 0.32, h: 3.6, kind: 'wall' },
+      { x: -6.4, z: -6.2, r: 0.32, h: 3.6, kind: 'wall' },
+      { x: 6.4, z: -6.2, r: 0.32, h: 3.6, kind: 'wall' },
     );
 
-    // 2. Tight 3D Box Colliders: Red = Solid Walls/Buildings/WingWalls, Orange = Jumpable Platforms, Purple = Overhead Ceilings/Awnings!
+    // 2. Tight 3D Box Colliders: Red = Solid Walls/Buildings/WingWalls/Real Arch Piers, Orange = Jumpable Platforms/Sidewalks, Purple = Overhead Ceilings/Awnings!
     this.boxColliders.push(
       // --- EXACT BUILDING FACADES (12 Buildings, 0.15m eave inset = ZERO Sidewalk Eating!) ---
       ...plazaCollidersData.buildings.map((b) => ({
@@ -868,6 +910,14 @@ export class RebellionStageEngine {
         maxY: Math.min(6.2, b.maxY),
         kind: 'wall' as const,
       })),
+      // --- REAL ZONE 2 TRIUMPHAL ARCH STONE PIERS (Exact coords: x=±7.2, z=-31 & -49, 1.85m square — ZERO phantom cylinders!) ---
+      { minX: -8.14, maxX: -6.26, minZ: -31.94, maxZ: -30.06, minY: 0, maxY: 6.6, kind: 'wall' },
+      { minX: 6.26, maxX: 8.14, minZ: -31.94, maxZ: -30.06, minY: 0, maxY: 6.6, kind: 'wall' },
+      { minX: -8.14, maxX: -6.26, minZ: -49.94, maxZ: -48.06, minY: 0, maxY: 6.6, kind: 'wall' },
+      { minX: 6.26, maxX: 8.14, minZ: -49.94, maxZ: -48.06, minY: 0, maxY: 6.6, kind: 'wall' },
+      // --- ZONE 2 RAISED SIDEWALK CURBS (topY = 0.36m — smooth auto stepUp so players walk freely on both sidewalks!) ---
+      { minX: -11.38, maxX: -9.2, minZ: -55.0, maxZ: -16.0, minY: 0, maxY: 0.36, kind: 'platform' },
+      { minX: 9.2, maxX: 11.38, minZ: -55.0, maxZ: -16.0, minY: 0, maxY: 0.36, kind: 'platform' },
       // --- EXACT IRON GATE SEAL WING WALLS (100% Sealed Flanking Masonry!) ---
       ...plazaCollidersData.gate_wing_walls.map((w) => ({
         minX: w.minX,
@@ -1143,9 +1193,8 @@ export class RebellionStageEngine {
         }
         if (o instanceof THREE.Mesh) {
           o.receiveShadow = true;
-          // 60FPS SHADOW OPTIMIZATION: Only major buildings, arches, fountain & iron gates cast shadows!
-          // Trees/foliage/planters/benches/stalls/hills/floors skip shadow pass for 3-5x GPU speedup!
-          o.castShadow = /^Building_|^North_Iron_Gate|^Plaza_Fountain|^Gate_Side_Seal|^Courtyard_Gap/i.test(
+          // 60FPS SHADOW OPTIMIZATION: Major buildings, arches, fountain, iron gates & streetlamps cast crisp dusk shadows!
+          o.castShadow = /^Building_|^North_Iron_Gate|^Plaza_Fountain|^Gate_Side_Seal|^Courtyard_Gap|^Street_Lamp/i.test(
             o.name,
           );
 
@@ -1186,7 +1235,8 @@ export class RebellionStageEngine {
             upgradeMaterialVisuals(m, {
               surface: isMetal ? 'metal' : isFloor ? 'stone' : 'marble',
               repeat: isFloor ? 8 : 3,
-              normalScale: isFloor ? 0.55 : 0.38,
+              // Strong 1.6 cobblestone normal relief so sunset grazing light makes every brick pop!
+              normalScale: isFloor ? 1.6 : 0.45,
               pbrLitOnly: true,
               maxAniso,
             });
@@ -1385,6 +1435,160 @@ export class RebellionStageEngine {
     this.playerGroup.add(this.dashRingMesh);
   }
 
+  /**
+   * Pre-warms ALL Zone 1/2/3 enemy, boss, destructible crate & Zone 2 gate-generator instances
+   * during the Loading Screen so entering Zone 2 / Wave 2 / Zone 3 does ZERO SkeletonUtils.clone(),
+   * ZERO worldGroup.add(), and ZERO synchronous GPU shader compilation (<1ms wave spawn!).
+   */
+  private prewarmEnemyAndPropPools(): void {
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const specs: Array<{ isBoss: boolean; isHeavy: boolean; isAngel: boolean; colorHex: number }> = [
+      // 5 light drones (Zone 1 W2, Zone 2 W1/W2)
+      { isBoss: false, isHeavy: false, isAngel: false, colorHex: 0x94a3b8 },
+      { isBoss: false, isHeavy: false, isAngel: true, colorHex: 0x38bdf8 },
+      { isBoss: false, isHeavy: false, isAngel: false, colorHex: 0xf43f5e },
+      { isBoss: false, isHeavy: false, isAngel: true, colorHex: 0x38bdf8 },
+      { isBoss: false, isHeavy: false, isAngel: false, colorHex: 0xe11d48 },
+      // 5 heavy mechs (Zone 1 W2, Zone 2 W1/W2)
+      { isBoss: false, isHeavy: true, isAngel: false, colorHex: 0x94a3b8 },
+      { isBoss: false, isHeavy: true, isAngel: true, colorHex: 0xa78bfa },
+      { isBoss: false, isHeavy: true, isAngel: false, colorHex: 0xf43f5e },
+      { isBoss: false, isHeavy: true, isAngel: true, colorHex: 0x60a5fa },
+      { isBoss: false, isHeavy: true, isAngel: true, colorHex: 0xa78bfa },
+      // 2 bosses (Zone 3 single or dual boss!)
+      { isBoss: true, isHeavy: true, isAngel: true, colorHex: this.stageDef.accentNum },
+      { isBoss: true, isHeavy: true, isAngel: false, colorHex: 0xef4444 },
+    ];
+
+    for (const sp of specs) {
+      const root = new THREE.Group();
+      root.position.set(0, -18, 0);
+      root.visible = false;
+      const visual = buildEnemyVisual(this.worldAssets, {
+        isBoss: sp.isBoss,
+        isHeavy: sp.isHeavy,
+        isAngel: sp.isAngel,
+        colorHex: sp.colorHex,
+        maxAniso,
+      });
+      root.add(visual.group);
+
+      const r = sp.isBoss ? 0.72 : sp.isHeavy ? 0.52 : 0.42;
+      const telegraphRing = new THREE.Mesh(
+        new THREE.RingGeometry(r * 1.4, r * 2.45, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+        }),
+      );
+      telegraphRing.rotation.x = -Math.PI / 2;
+      telegraphRing.position.y = 0.06;
+      telegraphRing.visible = false;
+      root.add(telegraphRing);
+
+      this.worldGroup.add(root);
+      this.enemyPool.push({
+        isBoss: sp.isBoss,
+        isHeavy: sp.isHeavy,
+        root,
+        visual,
+        telegraphRing,
+        inUse: false,
+      });
+    }
+
+    // Pre-warm 6 destructible crates/barrels for Zone 2 & restarts
+    for (let i = 0; i < 6; i++) {
+      const heals = i % 2 === 0;
+      const root = buildDestructiblePropVisual(this.worldAssets, heals, maxAniso);
+      root.position.set(0, -18, 0);
+      root.visible = false;
+      this.worldGroup.add(root);
+      this.cratePool.push({ heals, root, inUse: false });
+    }
+
+    // Pre-warm Zone 2 Destructible Gate Generator + Energy Tether Beam!
+    const pos = new THREE.Vector3(3.9, 0, -51.4);
+    const genRoot = buildGateGeneratorVisual(this.worldAssets, maxAniso);
+    genRoot.position.copy(pos);
+    genRoot.visible = false;
+    this.worldGroup.add(genRoot);
+
+    const gateTarget = new THREE.Vector3(0, 2.1, -54.5);
+    const genTop = new THREE.Vector3(pos.x, 1.5, pos.z);
+    const dir = gateTarget.clone().sub(genTop);
+    const len = dir.length();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, len, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2d55,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    beam.position.copy(genTop).addScaledVector(dir, 0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    beam.visible = false;
+    this.worldGroup.add(beam);
+
+    this.prewarmedGenerator = {
+      root: genRoot,
+      tetherBeam: beam,
+      pos,
+      hp: 120,
+      maxHp: 120,
+      destroyed: false,
+    };
+  }
+
+  private setPooledEntitiesWarmupVisible(visible: boolean): void {
+    const toggleTree = (obj: THREE.Object3D, show: boolean) => {
+      obj.visible = show;
+      obj.traverse((ch) => {
+        if (ch instanceof THREE.Mesh) {
+          ch.frustumCulled = !show;
+        }
+      });
+    };
+    for (const slot of this.enemyPool) {
+      if (!slot.inUse) toggleTree(slot.root, visible);
+    }
+    for (const slot of this.cratePool) {
+      if (!slot.inUse) toggleTree(slot.root, visible);
+    }
+    if (this.prewarmedGenerator && this.gateGenerator !== this.prewarmedGenerator) {
+      toggleTree(this.prewarmedGenerator.root, visible);
+      this.prewarmedGenerator.tetherBeam.visible = visible;
+    }
+  }
+
+  private releaseEnemyVisual(root: THREE.Group): void {
+    const slot = this.enemyPool.find((s) => s.root === root);
+    if (slot) {
+      slot.inUse = false;
+      slot.root.visible = false;
+      slot.root.position.set(0, -18, 0);
+      slot.telegraphRing.visible = false;
+    } else {
+      this.worldGroup.remove(root);
+    }
+  }
+
+  private releaseCrateVisual(root: THREE.Group): void {
+    const slot = this.cratePool.find((s) => s.root === root);
+    if (slot) {
+      slot.inUse = false;
+      slot.root.visible = false;
+      slot.root.position.set(0, -18, 0);
+    } else {
+      this.worldGroup.remove(root);
+    }
+  }
+
   private spawnEnemy(
     name: string,
     zone: 1 | 2 | 3,
@@ -1399,36 +1603,57 @@ export class RebellionStageEngine {
   ): void {
     const scaledHp = Math.max(20, Math.round(hp * this.diffDef.enemyHpMul));
     const scaledAtk = Math.max(4, Math.round(atk * this.diffDef.enemyAtkMul));
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
 
-    const root = new THREE.Group();
-    root.position.copy(pos);
-
-    const visual = buildEnemyVisual(this.worldAssets, {
-      isBoss,
-      isHeavy,
-      isAngel,
-      colorHex,
-      maxAniso,
-    });
-    root.add(visual.group);
-
-    const r = isBoss ? 0.72 : isHeavy ? 0.52 : 0.42;
-    const telegraphRing = new THREE.Mesh(
-      new THREE.RingGeometry(r * 1.4, r * 2.45, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-      }),
+    // Pop from Pre-Warmed Pool first (ZERO clone, ZERO shader compile, <0.3ms!)
+    const pooled = this.enemyPool.find(
+      (s) => !s.inUse && s.isBoss === isBoss && s.isHeavy === isHeavy,
     );
-    telegraphRing.rotation.x = -Math.PI / 2;
-    telegraphRing.position.y = 0.06;
-    telegraphRing.visible = false;
-    root.add(telegraphRing);
 
-    this.worldGroup.add(root);
+    let root: THREE.Group;
+    let visual: EnemyVisualHandle;
+    let telegraphRing: THREE.Mesh;
+
+    if (pooled) {
+      pooled.inUse = true;
+      root = pooled.root;
+      visual = pooled.visual;
+      telegraphRing = pooled.telegraphRing;
+      root.position.copy(pos);
+      root.rotation.set(0, 0, 0);
+      root.visible = true;
+      telegraphRing.visible = false;
+    } else {
+      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      root = new THREE.Group();
+      root.position.copy(pos);
+
+      visual = buildEnemyVisual(this.worldAssets, {
+        isBoss,
+        isHeavy,
+        isAngel,
+        colorHex,
+        maxAniso,
+      });
+      root.add(visual.group);
+
+      const r = isBoss ? 0.72 : isHeavy ? 0.52 : 0.42;
+      telegraphRing = new THREE.Mesh(
+        new THREE.RingGeometry(r * 1.4, r * 2.45, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+        }),
+      );
+      telegraphRing.rotation.x = -Math.PI / 2;
+      telegraphRing.position.y = 0.06;
+      telegraphRing.visible = false;
+      root.add(telegraphRing);
+
+      this.worldGroup.add(root);
+    }
+
     this.enemies.push({
       id: this.nextEntityId++,
       name,
@@ -1455,10 +1680,19 @@ export class RebellionStageEngine {
   }
 
   private spawnCrate(zone: 1 | 2 | 3, pos: THREE.Vector3, heals: boolean): void {
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const root = buildDestructiblePropVisual(this.worldAssets, heals, maxAniso);
-    root.position.copy(pos);
-    this.worldGroup.add(root);
+    const pooled = this.cratePool.find((s) => !s.inUse && s.heals === heals);
+    let root: THREE.Group;
+    if (pooled) {
+      pooled.inUse = true;
+      root = pooled.root;
+      root.position.copy(pos);
+      root.visible = true;
+    } else {
+      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      root = buildDestructiblePropVisual(this.worldAssets, heals, maxAniso);
+      root.position.copy(pos);
+      this.worldGroup.add(root);
+    }
     this.crates.push({
       id: this.nextEntityId++,
       zone,
@@ -1498,9 +1732,17 @@ export class RebellionStageEngine {
   }
 
   private spawnZone2GateGenerator(): void {
+    if (this.prewarmedGenerator) {
+      this.prewarmedGenerator.hp = this.prewarmedGenerator.maxHp;
+      this.prewarmedGenerator.destroyed = false;
+      this.prewarmedGenerator.root.visible = true;
+      this.prewarmedGenerator.tetherBeam.visible = true;
+      this.gateGenerator = this.prewarmedGenerator;
+      return;
+    }
     if (this.gateGenerator) {
-      this.worldGroup.remove(this.gateGenerator.root);
-      this.worldGroup.remove(this.gateGenerator.tetherBeam);
+      this.gateGenerator.root.visible = false;
+      this.gateGenerator.tetherBeam.visible = false;
       this.gateGenerator = null;
     }
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -1647,7 +1889,7 @@ export class RebellionStageEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       if (this.enemies[i].zone === this.zone) {
-        this.worldGroup.remove(this.enemies[i].root);
+        this.releaseEnemyVisual(this.enemies[i].root);
         this.enemies.splice(i, 1);
       }
     }
@@ -2442,7 +2684,7 @@ export class RebellionStageEngine {
           this.orbsEarned += e.isBoss ? 260 : 48;
           rebellionAudio.play('enemy_explode');
           this.spawnHitSparks(e.pos, 0xfb7185, 14);
-          this.worldGroup.remove(e.root);
+          this.releaseEnemyVisual(e.root);
           this.enemies.splice(i, 1);
         }
       }
@@ -2456,7 +2698,7 @@ export class RebellionStageEngine {
         if (c.hp <= 0) {
           this.spawnWoodSplintersAndOrb(c.pos, c.heals);
           this.ultimateCharge = Math.min(this.maxUltimateCharge, this.ultimateCharge + 12);
-          this.worldGroup.remove(c.root);
+          this.releaseCrateVisual(c.root);
           this.crates.splice(i, 1);
         } else {
           this.spawnHitSparks(c.pos, 0x8d5b32, 4);
@@ -2515,8 +2757,8 @@ export class RebellionStageEngine {
     if (!this.gateGenerator || this.gateGenerator.destroyed) return;
     this.gateGenerator.destroyed = true;
     this.gateGenerator.hp = 0;
-    this.worldGroup.remove(this.gateGenerator.root);
-    this.worldGroup.remove(this.gateGenerator.tetherBeam);
+    this.gateGenerator.root.visible = false;
+    this.gateGenerator.tetherBeam.visible = false;
     rebellionAudio.play('enemy_explode');
     rebellionAudio.play('gate');
     this.spawnHitSparks(this.gateGenerator.pos, 0xfde047, 22);
@@ -2644,22 +2886,25 @@ export class RebellionStageEngine {
     const pad = radius * 0.72;
     for (const b of this.boxColliders) {
       if (b.kind !== 'platform') continue;
+      // Low sidewalk curbs (<= 0.42m) allow seamless auto stepUp while walking!
+      const stepTolerance = b.maxY <= 0.42 ? 0.42 : 0.28;
       if (
         x >= b.minX - pad &&
         x <= b.maxX + pad &&
         z >= b.minZ - pad &&
         z <= b.maxZ + pad &&
-        curY >= b.maxY - 0.28
+        curY >= b.maxY - stepTolerance
       ) {
         if (b.maxY > supportY) supportY = b.maxY;
       }
     }
-    // Also support jumping onto all 12 octagonal stone tree planters (topY = 0.56m)!
+    // Also support jumping onto all 12 octagonal stone tree planters (kind === 'platform', topY = 0.56m)!
     for (const c of this.circleColliders) {
-      if (c.r >= 1.3 && c.r <= 1.9) {
+      if (c.kind === 'platform') {
+        const topY = c.h ?? 0.56;
         const dist = Math.hypot(x - c.x, z - c.z);
-        if (dist <= c.r + pad * 0.65 && curY >= 0.56 - 0.26) {
-          if (0.56 > supportY) supportY = 0.56;
+        if (dist <= c.r + pad * 0.65 && curY >= topY - 0.26) {
+          if (topY > supportY) supportY = topY;
         }
       }
     }
@@ -2686,7 +2931,8 @@ export class RebellionStageEngine {
     if (pos.z > 14.0) {
       maxHalfX = 14.4;
     } else if (pos.z < -15.0 && pos.z > -54.5) {
-      maxHalfX = 5.4;
+      // Open up BOTH Zone 2 sidewalks cleanly right up to Boulevard_LowWall_L/R & buildings!
+      maxHalfX = 11.8;
     } else if (pos.z <= -54.5) {
       const dx = pos.x;
       const dz = pos.z + 72;
@@ -2703,7 +2949,7 @@ export class RebellionStageEngine {
     for (let iter = 0; iter < 2; iter++) {
       for (const c of this.circleColliders) {
         // Allow player to stand/jump on top of octagonal tree planters (topY = 0.56m)
-        if (isPlayer && c.r >= 1.3 && c.r <= 1.9 && pos.y >= 0.34) continue;
+        if (isPlayer && c.kind === 'platform' && pos.y >= (c.h ?? 0.56) - 0.22) continue;
         const dx = pos.x - c.x;
         const dz = pos.z - c.z;
         const minD = c.r + radius;
@@ -2720,8 +2966,9 @@ export class RebellionStageEngine {
           // Overhead awning/lintel: enemies ignore; player walks freely underneath when head < minY!
           if (!isPlayer || pos.y + 1.62 <= b.minY + 0.04 || pos.y >= b.maxY) continue;
         } else if (b.kind === 'platform') {
-          // Jumpable platform (planters/benches/low stone walls/counters): allow player to step/land ON TOP!
-          if (isPlayer && pos.y >= b.maxY - 0.24) continue;
+          // Low sidewalk curbs (<= 0.42m) allow smooth automatic stepUp while walking!
+          const stepAllow = b.maxY <= 0.42 ? 0.42 : 0.24;
+          if (isPlayer && pos.y >= b.maxY - stepAllow) continue;
         }
 
         const cx = THREE.MathUtils.clamp(pos.x, b.minX, b.maxX);
@@ -3036,7 +3283,10 @@ export class RebellionStageEngine {
     const isMoving = this.dashTimer > 0 || (hasMoveInput && horizSpeed > 0.15);
 
     const supportY = this.getGroundSupportY(this.playerPos.x, this.playerPos.z, this.playerPos.y, 0.55);
-    if (this.playerPos.y > supportY || this.playerVelY !== 0) {
+    if (this.playerPos.y < supportY && this.playerVelY === 0) {
+      // Smooth automatic stepUp onto raised Zone 2 sidewalk curbs (<= 0.42m)!
+      this.playerPos.y = Math.min(supportY, this.playerPos.y + 5.2 * dt);
+    } else if (this.playerPos.y > supportY || this.playerVelY !== 0) {
       this.playerVelY -= 24 * dt;
       let nextY = this.playerPos.y + this.playerVelY * dt;
       // Overhead 3D Ceiling / Stall Awning Head-Bonk Check (prevents head clipping through striped canopies!)
@@ -3473,6 +3723,45 @@ export class RebellionStageEngine {
         this.zone === 2 && this.gateGenerator && !this.gateGenerator.destroyed
           ? this.gateGenerator.maxHp
           : null,
+      mapEntities: {
+        enemies: zoneEnemies.map((e) => ({
+          x: Math.round(e.pos.x * 10) / 10,
+          z: Math.round(e.pos.z * 10) / 10,
+          isBoss: e.isBoss,
+        })),
+        crates: this.crates
+          .filter((c) => c.zone === this.zone)
+          .map((c) => ({
+            x: Math.round(c.pos.x * 10) / 10,
+            z: Math.round(c.pos.z * 10) / 10,
+            heals: c.heals,
+          })),
+        generator:
+          this.zone === 2 && this.gateGenerator && !this.gateGenerator.destroyed
+            ? { x: this.gateGenerator.pos.x, z: this.gateGenerator.pos.z }
+            : null,
+        objective: (() => {
+          const activeTrig = this.triggers.find((t) => t.zone === this.zone && t.active && !t.fired);
+          if (activeTrig) {
+            return {
+              x: (activeTrig.minX + activeTrig.maxX) * 0.5,
+              z: (activeTrig.minZ + activeTrig.maxZ) * 0.5,
+              label: 'WAVE TRIGGER',
+            };
+          }
+          if (this.waypointBeacon.visible) {
+            return {
+              x: this.waypointBeacon.position.x,
+              z: this.waypointBeacon.position.z,
+              label: 'NEXT ZONE',
+            };
+          }
+          if (activeBoss) {
+            return { x: activeBoss.pos.x, z: activeBoss.pos.z, label: activeBoss.name };
+          }
+          return null;
+        })(),
+      },
     };
   }
 
@@ -3488,7 +3777,7 @@ export class RebellionStageEngine {
         for (let i = this.enemies.length - 1; i >= 0; i--) {
           if (this.enemies[i].zone === this.zone) {
             this.orbsEarned += this.enemies[i].isBoss ? 260 : 48;
-            this.worldGroup.remove(this.enemies[i].root);
+            this.releaseEnemyVisual(this.enemies[i].root);
             this.enemies.splice(i, 1);
           }
         }
@@ -3570,6 +3859,11 @@ export class RebellionStageEngine {
       this.callbacks.onToggleDebugPanel?.();
       return;
     }
+    if (e.code === 'KeyM' && this.phase === 'playing' && !this.paused && !e.repeat) {
+      e.preventDefault();
+      this.callbacks.onToggleMap?.();
+      return;
+    }
     if (this.phase === 'cutscene') {
       if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
@@ -3579,6 +3873,10 @@ export class RebellionStageEngine {
     }
     if (e.code === 'Escape' && this.phase === 'playing') {
       e.preventDefault();
+      if (this.callbacks.isMapOpen?.()) {
+        this.callbacks.onCloseMap?.();
+        return;
+      }
       this.togglePause();
       return;
     }
