@@ -1,0 +1,82 @@
+{
+  "coordinate_system": "glTF / Three.js Y-up (x = bx, y = bz, z = -by)",
+  "arena_center": [
+    0.0,
+    0.0
+  ],
+  "playable_radius": 14.6,
+  "server_racks": [
+    {
+      "name": "ServerRack_1",
+      "x": 14.782,
+      "z": -6.123,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_2",
+      "x": 6.123,
+      "z": -14.782,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_3",
+      "x": -6.123,
+      "z": -14.782,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_4",
+      "x": -14.782,
+      "z": -6.123,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_5",
+      "x": -14.782,
+      "z": 6.123,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_6",
+      "x": -6.123,
+      "z": 14.782,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_7",
+      "x": 6.123,
+      "z": 14.782,
+      "radius": 1.35,
+      "topY": 5.24
+    },
+    {
+      "name": "ServerRack_8",
+      "x": 14.782,
+      "z": 6.123,
+      "radius": 1.35,
+      "topY": 5.24
+    }
+  ],
+  "hologram_tower_pos": {
+    "x": 0.0,
+    "y": 6.8,
+    "z": -11.8,
+    "walkable_underneath": true
+  },
+  "spawn_player": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 10.5
+  },
+  "spawn_boss": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": -4.0
+  }
+}

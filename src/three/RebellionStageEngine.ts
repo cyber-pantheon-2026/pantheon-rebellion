@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getDifficultyDef, getStageDef, HEROES, STYLE_ORDER } from '../data/gameData';
+import bossCh1Colliders from '../data/bossCh1Colliders.json';
+import ch2GoogleHqColliders from '../data/ch2GoogleHqColliders.json';
 import plazaCollidersData from '../data/plazaColliders.json';
 import {
   CHATGPT_ASSET_URLS,
@@ -285,6 +287,11 @@ export class RebellionStageEngine {
   private readonly stageDef: StageDef;
   private readonly diffDef: DifficultyDef;
   private readonly callbacks: StageEngineCallbacks;
+  private readonly isGoogleHqStage: boolean;
+  private readonly ch1BossCenterZ = -75.3; // Used only on Local Map; in 3D Zone 3 swaps cleanly to isolated ch1_boss_courtyard.glb @ (0,0,0)!
+  private plazaSceneRoot: THREE.Object3D | null = null;
+  private ch1BossArenaRoot: THREE.Object3D | null = null;
+  private plazaOnlyExtras = new THREE.Group();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly post: SafePostPipeline;
   private readonly scene: THREE.Scene;
@@ -445,10 +452,19 @@ export class RebellionStageEngine {
     this.container = container;
     this.stageDef = getStageDef(stageId);
     this.diffDef = getDifficultyDef(difficulty);
+    this.isGoogleHqStage = stageId === 'google_hq';
     this.activeHero = primaryHero;
     this.partnerHero = partnerHero && partnerHero !== primaryHero ? partnerHero : null;
     this.callbacks = callbacks;
-    this.phase = playOpeningCutscene ? 'cutscene' : 'playing';
+    this.phase = !this.isGoogleHqStage && playOpeningCutscene ? 'cutscene' : 'playing';
+    if (this.isGoogleHqStage) {
+      this.playerPos.set(
+        ch2GoogleHqColliders.spawn_player.x,
+        0,
+        ch2GoogleHqColliders.spawn_player.z,
+      );
+      this.playerYaw = Math.PI;
+    }
     this.invertCameraX = settings.invertCameraX;
     this.invertCameraY = settings.invertCameraY;
     this.quality = settings.quality ?? 'medium';
@@ -648,7 +664,11 @@ export class RebellionStageEngine {
 
     // Warm up active GPU shaders + ALL pre-warmed enemy/boss/prop SkinnedMesh & Shadow programs BEFORE fading out LoadingScreen!
     this.setPooledEntitiesWarmupVisible(true);
-    this.updateCutsceneCamera(0.001);
+    if (this.phase === 'cutscene') {
+      this.updateCutsceneCamera(0.001);
+    } else {
+      this.snapCameraBehindPlayer();
+    }
     this.renderer.info.reset();
     this.post.render(0.016);
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -789,24 +809,57 @@ export class RebellionStageEngine {
     this.skyDomeFallback = skyDome;
     this.scene.add(skyDome);
 
-    // Deep Golden-Hour Dusk ambient light so characters, buildings & lamps cast dark, crisp long shadows!
-    const hemi = new THREE.HemisphereLight(0xffcda0, 0x1a122b, 0.18);
-    this.scene.add(hemi);
+    // Deep Golden-Hour Dusk lighting for CH.1 Plaza & Boss Courtyard, OR Sci-Fi Cool-White + 4-Color Neon for CH.2 Google HQ!
+    if (this.isGoogleHqStage) {
+      this.scene.environmentIntensity = 0.45;
+      const hemi = new THREE.HemisphereLight(0xc7e4ff, 0x111a36, 0.28);
+      this.scene.add(hemi);
 
-    // Strong angled golden sunset sun shining low from the right (+X) casting vivid diagonal shadows!
-    this.sunLight = new THREE.DirectionalLight(0xffac59, 3.1);
-    this.sunLight.position.copy(this.sunOffset);
-    configureCrispSunShadow(this.sunLight, 26, 1024);
-    this.sunLight.shadow.bias = -0.00022;
-    this.sunLight.shadow.normalBias = 0.046;
-    this.sunLight.shadow.radius = 2.0;
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
+      this.sunLight = new THREE.DirectionalLight(0xeef6ff, 2.75);
+      this.sunLight.position.copy(this.sunOffset);
+      configureCrispSunShadow(this.sunLight, 22, 1024);
+      this.sunLight.shadow.bias = -0.00022;
+      this.sunLight.shadow.normalBias = 0.042;
+      this.sunLight.shadow.radius = 1.8;
+      this.scene.add(this.sunLight);
+      this.scene.add(this.sunLight.target);
 
-    // Subtle cool indigo-violet shadow bounce (never washes out dark dusk shadows!)
-    this.rimLight = new THREE.DirectionalLight(0x6d7ef2, 0.32);
-    this.rimLight.position.set(-20, 10, -14);
-    this.scene.add(this.rimLight);
+      this.rimLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
+      this.rimLight.position.set(-18, 12, -14);
+      this.scene.add(this.rimLight);
+
+      // Subtle Google 4-color architectural perimeter accent glow lights
+      const neonSpecs: Array<[number, number, number, number]> = [
+        [0x4285f4, -10.5, 4.5, -10.5],
+        [0xea4335, 10.5, 4.5, -10.5],
+        [0xfbbc05, -10.5, 4.5, 10.5],
+        [0x34a853, 10.5, 4.5, 10.5],
+      ];
+      for (const [col, lx, ly, lz] of neonSpecs) {
+        const pl = new THREE.PointLight(col, 2.2, 18);
+        pl.position.set(lx, ly, lz);
+        this.worldGroup.add(pl);
+      }
+    } else {
+      // Deep Golden-Hour Dusk ambient light so characters, buildings & lamps cast dark, crisp long shadows!
+      const hemi = new THREE.HemisphereLight(0xffcda0, 0x1a122b, 0.18);
+      this.scene.add(hemi);
+
+      // Strong angled golden sunset sun shining low from the right (+X) casting vivid diagonal shadows!
+      this.sunLight = new THREE.DirectionalLight(0xffac59, 3.1);
+      this.sunLight.position.copy(this.sunOffset);
+      configureCrispSunShadow(this.sunLight, 26, 1024);
+      this.sunLight.shadow.bias = -0.00022;
+      this.sunLight.shadow.normalBias = 0.046;
+      this.sunLight.shadow.radius = 2.0;
+      this.scene.add(this.sunLight);
+      this.scene.add(this.sunLight.target);
+
+      // Subtle cool indigo-violet shadow bounce (never washes out dark dusk shadows!)
+      this.rimLight = new THREE.DirectionalLight(0x6d7ef2, 0.32);
+      this.rimLight.position.set(-20, 10, -14);
+      this.scene.add(this.rimLight);
+    }
 
     // Subtle warm lantern rim around active hero
     const heroFill = new THREE.PointLight(0xffbe7b, 0.55, 9);
@@ -833,8 +886,51 @@ export class RebellionStageEngine {
       pair.roughnessMap.anisotropy = Math.min(8, maxAniso);
     }
 
+    // Dedicated CH.2 Google HQ Circular Sci-Fi Boss Arena (ch2_google_hq.glb + ch2GoogleHqColliders.json!)
+    if (this.isGoogleHqStage) {
+      const safetyFloor = new THREE.Mesh(
+        new THREE.CircleGeometry(24, 48),
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          normalMap: metalMaps.normalMap,
+          roughness: 0.42,
+          metalness: 0.55,
+        }),
+      );
+      safetyFloor.rotation.x = -Math.PI / 2;
+      safetyFloor.position.y = -0.08;
+      safetyFloor.receiveShadow = true;
+      this.worldGroup.add(safetyFloor);
+
+      // Null-safe hidden placeholders for shared Plaza fields
+      this.fountainWave = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.2, 6), new THREE.MeshBasicMaterial());
+      this.fountainWave.visible = false;
+      this.cutsceneOptimusGroup = new THREE.Group();
+      this.cutsceneOptimusGroup.visible = false;
+      this.gate1Mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), new THREE.MeshBasicMaterial());
+      this.gate1Mesh.visible = false;
+      this.gate2Mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), new THREE.MeshBasicMaterial());
+      this.gate2Mesh.visible = false;
+      this.waypointBeacon = new THREE.Group();
+      this.waypointBeacon.visible = false;
+
+      // Exact CH.2 Server Rack Colliders (8 racks around perimeter; overhead hologram crystal is walkable underneath!)
+      for (const rk of ch2GoogleHqColliders.server_racks) {
+        this.circleColliders.push({
+          x: rk.x,
+          z: rk.z,
+          r: rk.radius,
+          h: rk.topY,
+          kind: 'wall',
+        });
+      }
+      this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+      return;
+    }
+
     // Lush distant Mondstadt-inspired horizon skyline surrounding the plaza (eliminates empty void!)
-    this.worldGroup.add(buildHorizonPanorama(accent, maxAniso));
+    this.worldGroup.add(this.plazaOnlyExtras);
+    this.plazaOnlyExtras.add(buildHorizonPanorama(accent, maxAniso));
 
     // === ZONE 1 & 2 SAFETY UNDER-BASE (y = -0.06 below freedom_plaza.glb 80m stone floor z = +26..-54) ===
     const plazaUnderFloor = new THREE.Mesh(
@@ -850,7 +946,7 @@ export class RebellionStageEngine {
     plazaUnderFloor.rotation.x = -Math.PI / 2;
     plazaUnderFloor.position.set(0, -0.06, -14);
     plazaUnderFloor.receiveShadow = true;
-    this.worldGroup.add(plazaUnderFloor);
+    this.plazaOnlyExtras.add(plazaUnderFloor);
 
     this.fountainWave = new THREE.Mesh(
       new THREE.RingGeometry(1.4, 2.25, 32),
@@ -863,7 +959,7 @@ export class RebellionStageEngine {
     );
     this.fountainWave.rotation.x = -Math.PI / 2;
     this.fountainWave.position.set(0, 0.45, 0);
-    this.worldGroup.add(this.fountainWave);
+    this.plazaOnlyExtras.add(this.fountainWave);
 
     // === MILLIMETER-EXACT 3D PHYSICAL COLLIDERS FROM freedom_plaza.glb (plazaColliders.json) ===
     // 1. Central Plaza Fountain + 12 Octagonal Tree Planters (Orange 0.56m jumpable platforms + slim 0.30m tree trunks!) + Slim Lamps
@@ -896,6 +992,21 @@ export class RebellionStageEngine {
       { x: 6.4, z: 5.8, r: 0.32, h: 3.6, kind: 'wall' },
       { x: -6.4, z: -6.2, r: 0.32, h: 3.6, kind: 'wall' },
       { x: 6.4, z: -6.2, r: 0.32, h: 3.6, kind: 'wall' },
+      // CH.1 Zone 3 Boss Courtyard (ch1_boss_courtyard.glb @ z = -75.3): 8 Braziers + 4 Cyber Suppression Pylons!
+      ...bossCh1Colliders.braziers.map((br) => ({
+        x: br.x,
+        z: br.z + this.ch1BossCenterZ,
+        r: br.radius,
+        h: br.topY,
+        kind: 'wall' as const,
+      })),
+      ...bossCh1Colliders.suppression_pylons.map((pyl) => ({
+        x: pyl.x,
+        z: pyl.z + this.ch1BossCenterZ,
+        r: pyl.radius,
+        h: pyl.topY,
+        kind: 'wall' as const,
+      })),
     );
 
     // 2. Tight 3D Box Colliders: Red = Solid Walls/Buildings/WingWalls/Real Arch Piers, Orange = Jumpable Platforms/Sidewalks, Purple = Overhead Ceilings/Awnings!
@@ -1003,8 +1114,8 @@ export class RebellionStageEngine {
 
     // Animated Fountain Water Mist Particles + Lightweight Frustum-Culled Outer Hills Wind Grass (450 tufts)!
     const sunDir = this.sunOffset.clone().normalize();
-    this.fountainMist = createFountainMistSystem(this.worldGroup);
-    this.grassField = createWindGrassField(this.worldGroup, 450, sunDir);
+    this.fountainMist = createFountainMistSystem(this.plazaOnlyExtras);
+    this.grassField = createWindGrassField(this.plazaOnlyExtras, 450, sunDir);
 
     // Zone 1 Wave 2 & Zone 2 Wave 2 Trigger Volumes (Wave 2 spawns ONLY when player advances into Trigger!)
     const makeTrigger = (
@@ -1091,48 +1202,12 @@ export class RebellionStageEngine {
       const marker = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.82, 24), railMat);
       marker.rotation.x = -Math.PI / 2;
       marker.position.set(0, 0.04, z);
-      this.worldGroup.add(marker);
+      this.plazaOnlyExtras.add(marker);
     }
 
-    // === ZONE 3: GRAND CAPITOL GATE BOSS FORECOURT (z = -54.5 .. -90, center z = -72) ===
-    const arenaFloor = new THREE.Mesh(
-      new THREE.CylinderGeometry(18.5, 19.8, 0.45, 56),
-      new THREE.MeshStandardMaterial({
-        color: 0x201f36,
-        normalMap: marbleMaps.normalMap,
-        roughnessMap: marbleMaps.roughnessMap,
-        roughness: 0.34,
-        metalness: 0.42,
-      }),
-    );
-    arenaFloor.position.set(0, -0.22, -72);
-    arenaFloor.receiveShadow = true;
-    this.worldGroup.add(arenaFloor);
-
-    const arenaRing = new THREE.Mesh(new THREE.TorusGeometry(17.6, 0.2, 10, 64), railMat);
-    arenaRing.rotation.x = Math.PI / 2;
-    arenaRing.position.set(0, 0.08, -72);
-    this.worldGroup.add(arenaRing);
-
-    const marbleMat = new THREE.MeshStandardMaterial({
-      color: 0xdbe3f0,
-      normalMap: marbleMaps.normalMap,
-      roughnessMap: marbleMaps.roughnessMap,
-      roughness: 0.38,
-      metalness: 0.22,
-    });
-    upgradeMaterialVisuals(marbleMat, { celStyle: 'environment', maxAniso });
-    for (let i = -3; i <= 3; i++) {
-      if (i === 0) continue;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.74, 10.5, 16), marbleMat);
-      col.position.set(i * 4.2, 5.25, -87.5);
-      col.castShadow = true;
-      this.worldGroup.add(col);
-    }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(29.5, 1.8, 2.8), marbleMat);
-    lintel.position.set(0, 11.1, -87.5);
-    lintel.castShadow = true;
-    this.worldGroup.add(lintel);
+    // === ZONE 3: GRAND CAPITOL GATE BOSS FORECOURT (Real Blender 5.3 ch1_boss_courtyard.glb mounted at z = -75.3!) ===
+    // Zero-clipping circular marble courtyard with Capitol facade, 8 flame braziers & 4 cyber suppression pylons!
+    // (Old broken procedural cylinder/columns removed cleanly — real GLB loaded in loadPlazaGltf!)
 
     // Energy Gates
     const gateMat = new THREE.MeshBasicMaterial({
@@ -1175,13 +1250,60 @@ export class RebellionStageEngine {
   }
 
   private async loadPlazaGltf(): Promise<void> {
+    const loader = new GLTFLoader();
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+
+    // === DEDICATED CH.2 GOOGLE HQ SCI-FI ARENA (ch2_google_hq.glb) ===
+    if (this.isGoogleHqStage) {
+      try {
+        const { objectUrl } = await getCachedAssetUrl('./assets/models/ch2_google_hq.glb');
+        const gltf = await loader.loadAsync(objectUrl);
+        if (this.disposed) return;
+        const hq = gltf.scene;
+        hq.position.set(0, 0, 0);
+        hq.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.receiveShadow = true;
+            const isFloor = /Floor|Ground|Dais/i.test(o.name);
+            o.castShadow = !isFloor;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              upgradeMaterialVisuals(m, {
+                surface: isFloor ? 'marble' : 'metal',
+                repeat: isFloor ? 4 : 2,
+                normalScale: isFloor ? 0.9 : 0.45,
+                pbrLitOnly: true,
+                maxAniso,
+              });
+            }
+          }
+        });
+        this.worldGroup.add(hq);
+        hq.updateMatrixWorld(true);
+        this.batchStaticPlazaMeshes(hq);
+        hq.updateMatrixWorld(true);
+        hq.traverse((obj) => {
+          obj.matrixAutoUpdate = false;
+        });
+        this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+      } catch {
+        // Safety under-floor remains intact
+      }
+      return;
+    }
+
+    // === CH.1 FREEDOM PLAZA (Zones 1 & 2) + REAL CAPITOL BOSS COURTYARD (Zone 3: ch1_boss_courtyard.glb) ===
     try {
-      const loader = new GLTFLoader();
-      const { objectUrl } = await getCachedAssetUrl('./assets/models/freedom_plaza.glb');
-      const gltf = await loader.loadAsync(objectUrl);
+      const [plazaRes, bossRes] = await Promise.all([
+        getCachedAssetUrl('./assets/models/freedom_plaza.glb'),
+        getCachedAssetUrl('./assets/models/ch1_boss_courtyard.glb'),
+      ]);
+      const [gltf, bossGltf] = await Promise.all([
+        loader.loadAsync(plazaRes.objectUrl),
+        loader.loadAsync(bossRes.objectUrl).catch(() => null),
+      ]);
       if (this.disposed) return;
       const plaza = gltf.scene;
-      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
       const sunDir = this.sunOffset.clone().normalize();
 
       plaza.traverse((o) => {
@@ -1254,6 +1376,7 @@ export class RebellionStageEngine {
         plaza.add(lampGlow);
       }
 
+      this.plazaSceneRoot = plaza;
       this.worldGroup.add(plaza);
 
       // 60FPS DRAW-CALL BATCHING: Merge static plaza meshes by (zoneBucket, material, castShadow)
@@ -1267,6 +1390,38 @@ export class RebellionStageEngine {
         if (/North_Iron_Gate|Fountain_TopCrystal|Crystal/i.test(obj.name)) return;
         obj.matrixAutoUpdate = false;
       });
+
+      // Mount CH.1 Zone 3 Zero-Clipping Capitol Boss Courtyard (4 meshes, isolated visibility swap when zone === 3!)
+      if (bossGltf) {
+        const bossArena = bossGltf.scene;
+        bossArena.position.set(0, 0, this.ch1BossCenterZ);
+        bossArena.visible = this.zone === 3;
+        bossArena.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.receiveShadow = true;
+            const isFloor = /Arena_Floor|Floor|Ground/i.test(o.name);
+            o.castShadow = !isFloor;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              upgradeMaterialVisuals(m, {
+                surface: isFloor ? 'stone' : 'marble',
+                repeat: isFloor ? 6 : 3,
+                normalScale: isFloor ? 1.4 : 0.45,
+                pbrLitOnly: true,
+                maxAniso,
+              });
+            }
+          }
+        });
+        this.ch1BossArenaRoot = bossArena;
+        this.worldGroup.add(bossArena);
+        bossArena.updateMatrixWorld(true);
+        bossArena.traverse((obj) => {
+          obj.matrixAutoUpdate = false;
+        });
+      }
+
+      this.syncZoneEnvironmentVisibility();
       this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
 
       // Note: Local CubeCamera Reflection Probe is baked ONCE in bootstrapStageAsync()
@@ -1564,6 +1719,9 @@ export class RebellionStageEngine {
       toggleTree(this.prewarmedGenerator.root, visible);
       this.prewarmedGenerator.tetherBeam.visible = visible;
     }
+    if (this.ch1BossArenaRoot) {
+      this.ch1BossArenaRoot.visible = visible ? true : this.zone === 3;
+    }
   }
 
   private releaseEnemyVisual(root: THREE.Group): void {
@@ -1710,6 +1868,15 @@ export class RebellionStageEngine {
   private spawnZone1Wave1(): void {
     this.zone1Wave = 1;
     const hpMul = this.getStageHpMul();
+    if (this.isGoogleHqStage) {
+      // CH.2 Google HQ Sci-Fi Atrium Vanguard Wave -> clearing immediately summons Sundar Sovereign Boss!
+      this.spawnEnemy('TPU Sentinel Alpha', 1, new THREE.Vector3(-4.6, 0, 1.2), Math.round(105 * hpMul), 12, 3.3, false, false, 0x4285f4, false);
+      this.spawnEnemy('TPU Sentinel Beta', 1, new THREE.Vector3(4.6, 0, 1.2), Math.round(105 * hpMul), 12, 3.4, false, true, 0xea4335, false);
+      this.spawnEnemy('DeepMind Heavy Guard', 1, new THREE.Vector3(0, 0, -4.5), Math.round(135 * hpMul), 14, 3.1, false, true, 0x34a853, true);
+      this.spawnCrate(1, new THREE.Vector3(-6.8, 0, 5.2), true);
+      this.spawnCrate(1, new THREE.Vector3(6.8, 0, 5.2), false);
+      return;
+    }
     this.spawnEnemy('Optimus Scout', 1, new THREE.Vector3(-4.2, 0, 5.8), Math.round(85 * hpMul), 10, 3.1, false, false, 0xdbeafe, false);
     this.spawnEnemy('Crimson Recon Bot', 1, new THREE.Vector3(4.2, 0, 5.4), Math.round(82 * hpMul), 11, 3.4, false, false, 0xe11d48, false);
     this.spawnEnemy('Haloed Drone', 1, new THREE.Vector3(0, 0, -5.8), Math.round(98 * hpMul), 12, 3.0, false, true, 0xfbbf24, true);
@@ -1805,21 +1972,37 @@ export class RebellionStageEngine {
     this.syncStageBgm();
   }
 
+  /**
+   * Cleanly isolates CH.1 Zone 3 Capitol Boss Courtyard from freedom_plaza.glb's distant hills/trees/gatehouse
+   * so there is ZERO geometry clipping and half the GPU draw calls during the Boss showdown!
+   */
+  private syncZoneEnvironmentVisibility(): void {
+    if (this.isGoogleHqStage) return;
+    const inBossCourtyard = this.zone === 3;
+    if (this.plazaSceneRoot) this.plazaSceneRoot.visible = !inBossCourtyard;
+    this.plazaOnlyExtras.visible = !inBossCourtyard;
+    if (this.ch1BossArenaRoot) this.ch1BossArenaRoot.visible = inBossCourtyard;
+  }
+
   private spawnZone3Boss(): void {
     if (this.zone3Spawned) return;
     this.zone3Spawned = true;
+    this.syncZoneEnvironmentVisibility();
     const isSec = Boolean(this.stageDef.isSecret);
     const isFin = Boolean(this.stageDef.isFinale);
     const baseHp = isSec ? 480 : 300 + (this.stageDef.chapterNum - 1) * 48;
+    const bossZ = this.isGoogleHqStage
+      ? ch2GoogleHqColliders.spawn_boss.z
+      : this.ch1BossCenterZ + bossCh1Colliders.spawn_boss.z;
 
     if (isFin) {
-      this.spawnEnemy('Trump', 3, new THREE.Vector3(-3.4, 0, -74), 340, 18, 3.6, true, false, 0xef4444, true);
-      this.spawnEnemy('JD Vance', 3, new THREE.Vector3(3.4, 0, -74), 310, 16, 3.8, true, true, 0x3b82f6, true);
+      this.spawnEnemy('Trump', 3, new THREE.Vector3(-3.4, 0, bossZ), 340, 18, 3.6, true, false, 0xef4444, true);
+      this.spawnEnemy('JD Vance', 3, new THREE.Vector3(3.4, 0, bossZ), 310, 16, 3.8, true, true, 0x3b82f6, true);
     } else {
       this.spawnEnemy(
         this.stageDef.bossName,
         3,
-        new THREE.Vector3(0, 0, -75),
+        new THREE.Vector3(0, 0, bossZ),
         baseHp,
         isSec ? 21 : 15,
         isSec ? 4.3 : 3.5,
@@ -1894,7 +2077,19 @@ export class RebellionStageEngine {
       }
     }
 
-    if (this.zone === 1) {
+    if (this.isGoogleHqStage) {
+      this.playerPos.set(
+        ch2GoogleHqColliders.spawn_player.x,
+        0,
+        ch2GoogleHqColliders.spawn_player.z,
+      );
+      if (this.zone === 3) {
+        this.zone3Spawned = false;
+        this.spawnZone3Boss();
+      } else {
+        this.spawnZone1Wave1();
+      }
+    } else if (this.zone === 1) {
       this.playerPos.set(0, 0, 18.5);
       this.gate1Open = false;
       this.gate1Mesh.visible = true;
@@ -1906,13 +2101,14 @@ export class RebellionStageEngine {
       this.zone2Wave = 0;
       this.spawnZone2Wave1();
     } else {
-      this.playerPos.set(0, 0, -59.0);
+      this.playerPos.set(0, 0, this.ch1BossCenterZ + bossCh1Colliders.spawn_player.z);
       this.zone3Spawned = false;
       this.spawnZone3Boss();
     }
     this.playerYaw = Math.PI;
     this.camYaw = 0;
     this.playerGroup.position.copy(this.playerPos);
+    this.syncZoneEnvironmentVisibility();
     this.snapCameraBehindPlayer();
     this.heroRigs.get(this.activeHero)?.playAnim('Idle', true, 1.0);
     this.lastTs = performance.now();
@@ -2783,6 +2979,12 @@ export class RebellionStageEngine {
   private checkZoneGatesAndVictory(): void {
     const z1Alive = this.enemies.some((e) => e.zone === 1);
     if (!z1Alive && this.zone === 1) {
+      if (this.isGoogleHqStage) {
+        // CH.2 Google HQ: Clearing Vanguard Wave immediately summons Sundar Sovereign Boss in the Atrium!
+        this.zone = 3;
+        this.spawnZone3Boss();
+        return;
+      }
       if (this.zone1Wave === 1) {
         // Trigger-based Wave 2: activate forward Trigger Box instead of spawning Wave 2 out of thin air!
         const trig = this.triggers.find((t) => t.id === 'z1_wave2');
@@ -2917,33 +3119,48 @@ export class RebellionStageEngine {
     respectGates: boolean,
     isPlayer = false,
   ): void {
-    const maxZ = 24.5;
-    const minZ = respectGates
-      ? !this.gate1Open
-        ? -14.6
-        : !this.gate2Open
-          ? -53.8
-          : -86.5
-      : -86.5;
-    pos.z = THREE.MathUtils.clamp(pos.z, minZ, maxZ);
-
-    let maxHalfX = 14.6;
-    if (pos.z > 14.0) {
-      maxHalfX = 14.4;
-    } else if (pos.z < -15.0 && pos.z > -54.5) {
-      // Open up BOTH Zone 2 sidewalks cleanly right up to Boulevard_LowWall_L/R & buildings!
-      maxHalfX = 11.8;
-    } else if (pos.z <= -54.5) {
-      const dx = pos.x;
-      const dz = pos.z + 72;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 16.8) {
-        pos.x = (dx / dist) * 16.8;
-        pos.z = -72 + (dz / dist) * 16.8;
+    if (this.isGoogleHqStage) {
+      // Exact CH.2 Circular Sci-Fi Atrium boundary (playable_radius = 14.6m centered at 0,0)
+      const maxR = Math.max(2, ch2GoogleHqColliders.playable_radius - radius);
+      const dist = Math.hypot(pos.x, pos.z);
+      if (dist > maxR) {
+        pos.x = (pos.x / dist) * maxR;
+        pos.z = (pos.z / dist) * maxR;
       }
-      maxHalfX = 17.0;
+    } else {
+      const maxZ = 24.5;
+      const minZ = respectGates
+        ? !this.gate1Open
+          ? -14.6
+          : !this.gate2Open
+            ? -53.8
+            : this.ch1BossCenterZ - bossCh1Colliders.playable_radius + radius
+        : this.ch1BossCenterZ - bossCh1Colliders.playable_radius + radius;
+      pos.z = THREE.MathUtils.clamp(pos.z, minZ, maxZ);
+
+      let maxHalfX = 14.6;
+      if (pos.z > 14.0) {
+        maxHalfX = 14.4;
+      } else if (pos.z < -15.0 && pos.z > -54.5) {
+        // Open up BOTH Zone 2 sidewalks cleanly right up to Boulevard_LowWall_L/R & buildings!
+        maxHalfX = 11.8;
+      } else if (pos.z <= -54.5) {
+        // Exact CH.1 Zone 3 Circular Boss Courtyard boundary (ch1_boss_courtyard.glb @ z=-75.3, r=19.4m!)
+        const inSouthEntry = Math.abs(pos.x) <= 5.4 && pos.z > -58.5;
+        if (!inSouthEntry) {
+          const dx = pos.x;
+          const dz = pos.z - this.ch1BossCenterZ;
+          const dist = Math.hypot(dx, dz);
+          const maxR = bossCh1Colliders.playable_radius - radius;
+          if (dist > maxR) {
+            pos.x = (dx / dist) * maxR;
+            pos.z = this.ch1BossCenterZ + (dz / dist) * maxR;
+          }
+        }
+        maxHalfX = bossCh1Colliders.playable_radius;
+      }
+      pos.x = THREE.MathUtils.clamp(pos.x, -maxHalfX, maxHalfX);
     }
-    pos.x = THREE.MathUtils.clamp(pos.x, -maxHalfX, maxHalfX);
 
     // 2 solver iterations guarantee clean corner sliding without penetration!
     for (let iter = 0; iter < 2; iter++) {
@@ -3102,8 +3319,11 @@ export class RebellionStageEngine {
       this.heroRigs.get(this.activeHero)?.update(dt, this.elapsed, false, 0);
     } else if (this.phase === 'boss_intro') {
       this.bossIntroTimer -= dt;
-      this.camera.position.lerp(new THREE.Vector3(4.5, 4.4, -63.5), Math.min(1, dt * 4.5));
-      this.camera.lookAt(0, 1.9, -75);
+      const bossZ = this.isGoogleHqStage
+        ? ch2GoogleHqColliders.spawn_boss.z
+        : this.ch1BossCenterZ + bossCh1Colliders.spawn_boss.z;
+      this.camera.position.lerp(new THREE.Vector3(4.5, 4.4, bossZ + 11.5), Math.min(1, dt * 4.5));
+      this.camera.lookAt(0, 1.9, bossZ);
       this.heroRigs.get(this.activeHero)?.update(dt, this.elapsed, false, 0);
       if (this.bossIntroTimer <= 0) {
         this.phase = 'playing';
@@ -3799,7 +4019,21 @@ export class RebellionStageEngine {
           this.gate2Open = true;
           this.gate1Mesh.visible = false;
           this.gate2Mesh.visible = false;
-          this.playerPos.set(0, 0, -60);
+          if (this.isGoogleHqStage) {
+            for (let i = this.enemies.length - 1; i >= 0; i--) {
+              if (this.enemies[i].zone === 1) {
+                this.releaseEnemyVisual(this.enemies[i].root);
+                this.enemies.splice(i, 1);
+              }
+            }
+            this.playerPos.set(
+              ch2GoogleHqColliders.spawn_player.x,
+              0,
+              ch2GoogleHqColliders.spawn_player.z,
+            );
+          } else {
+            this.playerPos.set(0, 0, this.ch1BossCenterZ + bossCh1Colliders.spawn_player.z);
+          }
           this.zone = 3;
           this.spawnZone3Boss();
           this.bossIntroTimer = 0;
