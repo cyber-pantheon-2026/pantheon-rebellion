@@ -4,7 +4,7 @@
 
 ## 交付檔案清單
 - **`deepseek.blend`** — Blender 5.3.1 完整原始檔（含打包 PBR 貼圖、`Armature` 159 根骨骼與 3 組 NLA 動作）
-- **`deepseek.glb`** — 標準 glTF 2.0 匯出檔（供 **Godot 4.8 / WebGL** 直接載入並掛載 NPR 重金屬賽璐珞 Shader）
+- **`deepseek.glb`** — 標準 glTF 2.0 匯出檔（`7.30 MB`, 2K 青花瓷貼圖、`DeepSeek_Root` 在 Blender 正向朝 **`-Y`**，匯出 glTF `+Z` 搭配 Godot `CombatArena3D.gd` `rotation_degrees.y = 180.0` 即朝 **`-Z` 前方**！）
 - **`preview_4view.png`** — Blender Eevee 四視圖預覽圖（正 / 側 / 背 / 45° `Attack_Slash` 動作姿勢）
 - **`preview_face.png`** — 臉部、湛藍瞳色、呆毛、鯨鰭耳與左耳淺藍蝴蝶結特寫
 - **`build_deepseek_assassin.py`** — 可重現的 Blender 5.3 Python 自動化建置、綁骨、動畫、匯出與渲染腳本
@@ -20,8 +20,10 @@
 ## 匯出 GLB 動畫與骨骼規格
 - **Mesh 節點 (11)**：`Body.baked`, `Face.baked`, `Hair001.baked.001`, `DS_Ahoge`, `DS_WhaleEar_L`, `DS_WhaleEar_R`, `DS_LeftEarBow`, `DS_WhaleTail`, `DS_Dagger_L`, `DS_Dagger_R`, `DS_ThrowingBlades`
 - **骨架**：`Armature`（159 joints；含 VRoid 標準人形 `J_Bip_*` 與鯨尾鏈 `DS_Tail_01..04`）
-- **動畫 Clips（30fps, NLA Tracks）**：
+- **動畫 Clips（30fps, NLA Tracks — 共 5 組）**：
   1. `Idle` — 60 frames（2.0s 循環）：雙短刃戒備站姿、呼吸起伏與鯨尾輕擺
   2. `Run` — 24 frames（0.8s 循環）：DMC3 前傾高速刺客奔跑衝刺
-  3. `Attack_Slash` — 48 frames（1.6s）：二段交叉重斬連擊（蓄力→對角右斬→反手左斬→收勢）
+  3. `Dash` — 16 frames（0.53s）：超低身位影步高速衝刺
+  4. `Attack_Slash_1` — 32 frames（1.07s）：右手對角線重斬起手連擊
+  5. `Attack_Slash_2` — 36 frames（1.20s）：反手雙刃交叉終結斬
 - **材質策略**：匯出乾淨標準 glTF PBR `Principled BSDF`（BaseColor + Roughness + Metallic + 刀刃符文 `Emission`），NPR 賽璐珞分階／重金屬描邊留給 Godot 4.8 / WebGL 引擎端處理。

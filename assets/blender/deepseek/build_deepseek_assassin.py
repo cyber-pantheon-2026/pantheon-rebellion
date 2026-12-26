@@ -25,7 +25,7 @@ from mathutils import Vector, Matrix, Euler, Quaternion
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SCRATCH = "/home/zhuelly/.gemini/antigravity/brain/b70398a6-265d-4a19-9746-384722bf4441/scratch"
 VRM_DIR = os.path.join(SCRATCH, "vrm_inspect")
-TEX_DIR = os.path.join(SCRATCH, "ds_tex_restyle")
+TEX_DIR = os.path.join(SCRATCH, "ds_tex_2k")
 
 VITA_VRM = os.path.join(VRM_DIR, "Vita.vrm")
 SHINO_VRM = os.path.join(VRM_DIR, "Sendagaya_Shino.vrm")
@@ -942,14 +942,41 @@ def build():
     ]
     create_nla_action(arm, rest_cache, "Run", run_keys, 24)
 
-    # --- Clip 3: Attack_Slash (48f @ 30fps, 1.6s DMC3 2-hit heavy-metal cross-slash combo!) ---
-    slash_windup = {
-        "J_Bip_C_Hips": (-10, 0, 22),
-        "J_Bip_C_Spine": (-8, 0, 16),
-        "J_Bip_C_Chest": (-6, 0, 20),
-        "J_Bip_C_Head": (10, 0, -38),
-        "J_Bip_R_UpperArm": (-28, 30, -38),
-        "J_Bip_R_LowerArm": (-28, 0, -28),
+    # --- Clip 3: Dash (16f @ 30fps, 0.53s ultra-fast low ninja shadow dash!) ---
+    dash_a = {
+        "J_Bip_C_Hips": (-26, 0, -10),
+        "J_Bip_C_Spine": (-18, 0, 8),
+        "J_Bip_C_Chest": (-14, 0, 10),
+        "J_Bip_C_Head": (38, 0, -8),
+        "J_Bip_L_UpperArm": (38, -58, -32),
+        "J_Bip_L_LowerArm": (-22, 0, 18),
+        "J_Bip_R_UpperArm": (32, 58, 28),
+        "J_Bip_R_LowerArm": (-24, 0, -18),
+        "J_Bip_L_UpperLeg": (48, 0, 0),
+        "J_Bip_L_LowerLeg": (-58, 0, 0),
+        "J_Bip_R_UpperLeg": (-46, 0, 0),
+        "J_Bip_R_LowerLeg": (-48, 0, 0),
+        "DS_Tail_01": (-16, 0, -6),
+        "DS_Tail_02": (-10, 0, -8),
+        "DS_Tail_03": (0, 0, -8),
+        "DS_Tail_04": (4, 0, -6),
+    }
+    dash_keys = [
+        (1, (0, 0, -0.02), base_idle),
+        (5, (0, 0.08, -0.095), dash_a),
+        (11, (0, 0.14, -0.085), dash_a),
+        (16, (0, 0, -0.015), base_idle),
+    ]
+    create_nla_action(arm, rest_cache, "Dash", dash_keys, 16)
+
+    # --- Clip 4: Attack_Slash_1 (32f @ 30fps, 1.07s DMC3 Diagonal Right-Hand Opener Slash!) ---
+    slash1_windup = {
+        "J_Bip_C_Hips": (-10, 0, 24),
+        "J_Bip_C_Spine": (-8, 0, 18),
+        "J_Bip_C_Chest": (-6, 0, 22),
+        "J_Bip_C_Head": (10, 0, -40),
+        "J_Bip_R_UpperArm": (-32, 32, -40),
+        "J_Bip_R_LowerArm": (-30, 0, -28),
         "J_Bip_L_UpperArm": (-34, -46, 26),
         "J_Bip_L_LowerArm": (-48, 0, 26),
         "J_Bip_L_UpperLeg": (28, 0, -10),
@@ -961,56 +988,73 @@ def build():
         "DS_Tail_03": (4, 0, 12),
         "DS_Tail_04": (6, 0, 10),
     }
-    slash_hit1 = {
-        "J_Bip_C_Hips": (-12, 0, -24),
-        "J_Bip_C_Spine": (-10, 0, -16),
-        "J_Bip_C_Chest": (-8, 0, -18),
-        "J_Bip_C_Head": (12, 0, 42),
-        # Sweeping hero diagonal right-hand slash across front!
-        "J_Bip_R_UpperArm": (-52, 34, 46),
-        "J_Bip_R_LowerArm": (-20, 0, -16),
+    slash1_hit = {
+        "J_Bip_C_Hips": (-14, 0, -26),
+        "J_Bip_C_Spine": (-12, 0, -18),
+        "J_Bip_C_Chest": (-10, 0, -20),
+        "J_Bip_C_Head": (14, 0, 44),
+        "J_Bip_R_UpperArm": (-56, 32, 50),
+        "J_Bip_R_LowerArm": (-18, 0, -14),
         "J_Bip_R_Hand": (-8, 0, -16),
-        # Left reverse-grip blade sweeping gracefully low-back-out!
-        "J_Bip_L_UpperArm": (14, -42, -32),
+        "J_Bip_L_UpperArm": (16, -42, -32),
         "J_Bip_L_LowerArm": (-26, 0, 24),
-        # Wide heroic DMC3 combat lunge!
         "J_Bip_L_UpperLeg": (-24, 0, -12),
         "J_Bip_L_LowerLeg": (-24, 0, 0),
-        "J_Bip_R_UpperLeg": (36, 0, 12),
-        "J_Bip_R_LowerLeg": (-44, 0, 0),
+        "J_Bip_R_UpperLeg": (38, 0, 12),
+        "J_Bip_R_LowerLeg": (-46, 0, 0),
         "J_Bip_R_Foot": (10, 0, 0),
         "DS_Tail_01": (-6, 0, -14),
         "DS_Tail_02": (-3, 0, -16),
         "DS_Tail_03": (4, 0, -14),
         "DS_Tail_04": (6, 0, -10),
     }
-    slash_hit2 = {
-        "J_Bip_C_Hips": (-10, 0, 22),
-        "J_Bip_C_Spine": (-8, 0, 14),
-        "J_Bip_C_Chest": (-8, 0, 18),
-        "J_Bip_C_Head": (10, 0, -34),
-        "J_Bip_L_UpperArm": (-48, -34, -46),
-        "J_Bip_L_LowerArm": (-22, 0, 18),
-        "J_Bip_R_UpperArm": (16, 42, 32),
+    slash1_keys = [
+        (1, (0, 0, -0.015), base_idle),
+        (8, (0, -0.06, -0.088), slash1_windup),
+        (15, (0, 0.14, -0.105), slash1_hit),
+        (22, (0, 0.10, -0.085), slash1_hit),
+        (32, (0, 0, -0.015), base_idle),
+    ]
+    create_nla_action(arm, rest_cache, "Attack_Slash_1", slash1_keys, 32)
+
+    # --- Clip 5: Attack_Slash_2 (36f @ 30fps, 1.2s Reverse-Grip Spinning Cross-Slash Finisher!) ---
+    slash2_hit = {
+        "J_Bip_C_Hips": (-12, 0, 26),
+        "J_Bip_C_Spine": (-10, 0, 16),
+        "J_Bip_C_Chest": (-10, 0, 22),
+        "J_Bip_C_Head": (12, 0, -38),
+        "J_Bip_L_UpperArm": (-52, -32, -50),
+        "J_Bip_L_LowerArm": (-20, 0, 18),
+        "J_Bip_R_UpperArm": (18, 42, 34),
         "J_Bip_R_LowerArm": (-26, 0, -24),
-        "J_Bip_L_UpperLeg": (32, 0, -12),
-        "J_Bip_L_LowerLeg": (-40, 0, 0),
-        "J_Bip_R_UpperLeg": (-24, 0, 12),
+        "J_Bip_L_UpperLeg": (34, 0, -12),
+        "J_Bip_L_LowerLeg": (-42, 0, 0),
+        "J_Bip_R_UpperLeg": (-26, 0, 12),
         "J_Bip_R_LowerLeg": (-28, 0, 0),
-        "DS_Tail_01": (-5, 0, 14),
-        "DS_Tail_02": (0, 0, 16),
-        "DS_Tail_03": (5, 0, 12),
+        "DS_Tail_01": (-5, 0, 16),
+        "DS_Tail_02": (0, 0, 18),
+        "DS_Tail_03": (5, 0, 14),
         "DS_Tail_04": (6, 0, 10),
     }
-    slash_keys = [
-        (1, (0, 0, -0.015), base_idle),
-        (10, (0, -0.05, -0.085), slash_windup),
-        (20, (0, 0.12, -0.105), slash_hit1),
-        (33, (0, 0.08, -0.080), slash_hit2),
-        (48, (0, 0, -0.015), base_idle),
+    slash2_keys = [
+        (1, (0, 0.04, -0.06), slash1_hit),
+        (10, (0, -0.04, -0.08), slash1_windup),
+        (18, (0, 0.16, -0.10), slash2_hit),
+        (25, (0, 0.12, -0.075), slash2_hit),
+        (36, (0, 0, -0.015), base_idle),
     ]
-    act_slash = create_nla_action(arm, rest_cache, "Attack_Slash", slash_keys, 48)
+    create_nla_action(arm, rest_cache, "Attack_Slash_2", slash2_keys, 36)
     bpy.ops.object.mode_set(mode='OBJECT')
+
+    # Parent Armature under `DeepSeek_Root` rotated 180° around Z so Blender forward = `-Y`
+    # (exports to glTF Y-up `+Z`, matching Godot `CombatArena3D.gd` `rotation_degrees.y = 180.0` -> `-Z` forward!)
+    # Check: using a parent Empty keeps NLA animation tracks untouched and NEVER gets reset by `frame_set()`!
+    root_empty = bpy.data.objects.new("DeepSeek_Root", None)
+    bpy.context.scene.collection.objects.link(root_empty)
+    root_empty.rotation_euler = Euler((0.0, 0.0, math.pi), 'XYZ')
+    arm.parent = root_empty
+    arm.matrix_parent_inverse = Matrix.Identity(4)
+    bpy.context.view_layer.update()
 
     # Save clean .blend with packed textures
     bpy.ops.file.pack_all()
@@ -1059,12 +1103,12 @@ def build():
         bpy.ops.render.render(write_still=True)
         return outp
 
-    # 4 studio views with generous margin so full ahoge, whale tail, daggers & boots fit cleanly!
-    p_front = render_shot("front", "Idle", 1, (0.0, 3.65, 1.00), (0.0, 0.0, 0.92), lens=48, w=800, h=680)
-    p_side = render_shot("side", "Idle", 1, (3.65, -0.26, 1.00), (0.0, -0.24, 0.88), lens=48, w=800, h=680)
-    p_back = render_shot("back", "Idle", 1, (0.0, -3.70, 1.02), (0.0, -0.14, 0.88), lens=48, w=800, h=680)
-    p_action = render_shot("action", "Attack_Slash", 20, (2.25, 2.75, 1.20), (0.0, 0.05, 0.86), lens=44, w=800, h=680)
-    p_face = render_shot("face", "Idle", 1, (0.0, 1.18, 1.56), (0.0, 0.02, 1.56), lens=66, w=768, h=768)
+    # 4 studio views (character now faces `-Y` in Blender!)
+    p_front = render_shot("front", "Idle", 1, (0.0, -3.65, 1.00), (0.0, 0.0, 0.92), lens=48, w=800, h=680)
+    p_side = render_shot("side", "Idle", 1, (-3.65, 0.26, 1.00), (0.0, 0.24, 0.88), lens=48, w=800, h=680)
+    p_back = render_shot("back", "Idle", 1, (0.0, 3.70, 1.02), (0.0, 0.14, 0.88), lens=48, w=800, h=680)
+    p_action = render_shot("action", "Attack_Slash_1", 15, (-2.25, -2.75, 1.20), (0.0, -0.05, 0.86), lens=44, w=800, h=680)
+    p_face = render_shot("face", "Idle", 1, (0.0, -1.18, 1.56), (0.0, -0.02, 1.56), lens=66, w=768, h=768)
 
     # 4-view stitching handled by system python3 (PIL) after Blender exits
     print("RAW RENDERS READY:", p_front, p_side, p_back, p_action, p_face)
