@@ -13,7 +13,10 @@ export interface DebugBoxCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  minY?: number;
+  maxY?: number;
   h?: number;
+  kind?: 'wall' | 'platform' | 'ceiling';
 }
 
 export interface DebugTriggerVolume {
@@ -61,6 +64,32 @@ export class UnityDebugVisualizer {
     wireframe: true,
     transparent: true,
     opacity: 0.85,
+  });
+  private readonly platformFillMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly platformWireMat = new THREE.MeshBasicMaterial({
+    color: 0xfdba74,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.92,
+  });
+  private readonly ceilingFillMat = new THREE.MeshBasicMaterial({
+    color: 0xa855f7,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly ceilingWireMat = new THREE.MeshBasicMaterial({
+    color: 0xd8b4fe,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.92,
   });
   private readonly triggerFillMat = new THREE.MeshBasicMaterial({
     color: 0x22d3ee,
@@ -133,13 +162,27 @@ export class UnityDebugVisualizer {
     }
 
     for (const b of boxes) {
-      const w = Math.max(0.2, b.maxX - b.minX);
-      const d = Math.max(0.2, b.maxZ - b.minZ);
-      const h = b.h ?? 3.6;
+      const w = Math.max(0.15, b.maxX - b.minX);
+      const d = Math.max(0.15, b.maxZ - b.minZ);
+      const minY = b.minY ?? 0;
+      const maxY = b.maxY ?? (b.h ?? 3.6);
+      const h = Math.max(0.12, maxY - minY);
       const geo = new THREE.BoxGeometry(w, h, d);
-      const fill = new THREE.Mesh(geo, this.wallFillMat);
-      fill.position.set((b.minX + b.maxX) * 0.5, h * 0.5, (b.minZ + b.maxZ) * 0.5);
-      const wire = new THREE.Mesh(geo.clone(), this.wallWireMat);
+      const fillMat =
+        b.kind === 'platform'
+          ? this.platformFillMat
+          : b.kind === 'ceiling'
+            ? this.ceilingFillMat
+            : this.wallFillMat;
+      const wireMat =
+        b.kind === 'platform'
+          ? this.platformWireMat
+          : b.kind === 'ceiling'
+            ? this.ceilingWireMat
+            : this.wallWireMat;
+      const fill = new THREE.Mesh(geo, fillMat);
+      fill.position.set((b.minX + b.maxX) * 0.5, minY + h * 0.5, (b.minZ + b.maxZ) * 0.5);
+      const wire = new THREE.Mesh(geo.clone(), wireMat);
       wire.position.copy(fill.position);
       this.staticGroup.add(fill, wire);
     }
@@ -267,6 +310,10 @@ export class UnityDebugVisualizer {
     this.clearGroup(this.dynamicGroup);
     this.wallFillMat.dispose();
     this.wallWireMat.dispose();
+    this.platformFillMat.dispose();
+    this.platformWireMat.dispose();
+    this.ceilingFillMat.dispose();
+    this.ceilingWireMat.dispose();
     this.triggerFillMat.dispose();
     this.triggerWireMat.dispose();
     this.dynamicFillMat.dispose();

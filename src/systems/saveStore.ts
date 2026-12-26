@@ -2,6 +2,7 @@ import { MAIN_RESCUE_HEROES, STYLE_ORDER } from '../data/gameData';
 import type {
   DifficultyId,
   GameSettings,
+  GraphicsQuality,
   HeroId,
   Locale,
   SaveSlotData,
@@ -22,7 +23,14 @@ export function createDefaultSettings(): GameSettings {
     gamma: 1.0,
     bgmVolume: 0.65,
     sfxVolume: 0.82,
+    quality: 'medium',
   };
+}
+
+const V3_STARTER_HEROES: HeroId[] = ['deepseek', 'gemini', 'chatgpt'];
+
+function withV3PlayableHeroes(list?: HeroId[]): HeroId[] {
+  return Array.from(new Set<HeroId>([...V3_STARTER_HEROES, ...(list ?? [])]));
 }
 
 export function createEmptySlot(slotId: 1 | 2 | 3, difficulty: DifficultyId = 'normal'): SaveSlotData {
@@ -32,9 +40,9 @@ export function createEmptySlot(slotId: 1 | 2 | 3, difficulty: DifficultyId = 'n
     introSeen: false,
     difficulty,
     clearedStages: [],
-    unlockedHeroes: ['deepseek'],
+    unlockedHeroes: [...V3_STARTER_HEROES],
     tagPrimary: 'deepseek',
-    tagSecondary: null,
+    tagSecondary: 'gemini',
     redOrbs: 0,
     bestStyleByStage: {},
     updatedAt: Date.now(),
@@ -60,6 +68,11 @@ function normalizeDifficulty(d: unknown): DifficultyId {
   return 'normal';
 }
 
+function normalizeQuality(q: unknown): GraphicsQuality {
+  if (q === 'low' || q === 'medium' || q === 'high') return q;
+  return 'medium';
+}
+
 export function loadSaveStore(): SaveStoreState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -75,24 +88,28 @@ export function loadSaveStore(): SaveStoreState {
     const settings: GameSettings = {
       ...createDefaultSettings(),
       ...(parsed.settings ?? {}),
+      quality: normalizeQuality(parsed.settings?.quality),
     };
     const slots: Record<1 | 2 | 3, SaveSlotData> = {
       1: {
         ...createEmptySlot(1),
         ...(parsed.slots?.[1] ?? {}),
         slotId: 1,
+        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[1]?.unlockedHeroes),
         difficulty: normalizeDifficulty(parsed.slots?.[1]?.difficulty),
       },
       2: {
         ...createEmptySlot(2),
         ...(parsed.slots?.[2] ?? {}),
         slotId: 2,
+        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[2]?.unlockedHeroes),
         difficulty: normalizeDifficulty(parsed.slots?.[2]?.difficulty),
       },
       3: {
         ...createEmptySlot(3),
         ...(parsed.slots?.[3] ?? {}),
         slotId: 3,
+        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[3]?.unlockedHeroes),
         difficulty: normalizeDifficulty(parsed.slots?.[3]?.difficulty),
       },
     };

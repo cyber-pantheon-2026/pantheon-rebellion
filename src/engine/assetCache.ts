@@ -1,4 +1,4 @@
-export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v25';
+export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v30';
 const ASSET_CACHE_PREFIX = 'cp-rebellion-assets-';
 
 export interface CachedAssetResult {
@@ -277,7 +277,8 @@ export const CORE_SFX_URLS = {
 
 export const CORE_STAGE_ASSET_URLS: readonly string[] = [
   './assets/models/freedom_plaza.glb',
-  './assets/models/deepseek.glb',
+  './assets/models/deepseek_vroid.vrm',
+  './assets/models/deepseek_anims.glb',
   './assets/models/enemy_drone_bot.glb',
   './assets/models/enemy_heavy_mech.glb',
   './assets/models/prop_wood_crate.glb',
@@ -297,4 +298,10 @@ export const GEMINI_ASSET_URLS: readonly string[] = [
   './assets/models/gemini_vtuber.vrm',
   './assets/models/gemini_anims.glb',
   './assets/models/starlight_wand.glb',
+];
+
+export const CHATGPT_ASSET_URLS: readonly string[] = [
+  './assets/models/chatgpt_vroid.vrm',
+  './assets/models/chatgpt_anims.glb',
+  './assets/models/dragon_lance.glb',
 ];

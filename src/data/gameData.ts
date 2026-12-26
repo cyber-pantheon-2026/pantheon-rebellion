@@ -87,7 +87,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
   deepseek: {
     id: 'deepseek',
     name: { 'zh-TW': 'DeepSeek', en: 'DeepSeek', ja: 'DeepSeek' },
-    title: { 'zh-TW': '深海雷刃刺客', en: 'Abyssal Thunder Assassin', ja: '深海雷刃アサシン' },
+    title: { 'zh-TW': '深海女僕刺客', en: 'Abyssal Maid Assassin', ja: '深海メイドアサシン' },
     weaponLabel: { 'zh-TW': '玄鐵雙刃', en: 'Twin Abyss Blades', ja: '深海双刃' },
     accentHex: '#38bdf8',
     accentNum: 0x38bdf8,
@@ -373,7 +373,8 @@ export const CONTROL_GUIDE_ROWS: ReadonlyArray<{
   { keyLabel: 'SHIFT', action: { 'zh-TW': '閃避衝刺取消後搖', en: 'Shadow Dash Cancel', ja: '回避キャンセル' } },
   { keyLabel: 'SPACE', action: { 'zh-TW': '跳躍（空中按J/K空斬）', en: 'Jump (Mid-Air J/K)', ja: 'ジャンプ（空中J/K）' } },
   { keyLabel: 'TAB / C', action: { 'zh-TW': '雙人瞬切連攜', en: '2-Hero Tag Swap', ja: '双人瞬間交代' } },
-  { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '右鍵旋轉視角 / 縮放', en: 'Orbit Camera / Zoom', ja: '右ドラッグ回転 / ズーム' } },
+  { keyLabel: 'Q / E', action: { 'zh-TW': '鍵盤左右旋轉鏡頭', en: 'Orbit Camera Left / Right', ja: 'カメラ左右回転' } },
+  { keyLabel: 'RMB / WHEEL', action: { 'zh-TW': '右鍵拖曳旋轉 / 縮放', en: 'Mouse Orbit / Zoom', ja: '右ドラッグ回転 / ズーム' } },
   { keyLabel: 'F3 / ESC', action: { 'zh-TW': 'Unity Debug 面板 / 暫停', en: 'Debug Panel / Pause', ja: 'デバッグ / ポーズ' } },
 ];
 
@@ -387,9 +388,9 @@ export const UI_TEXT = {
   titleStartGame: { 'zh-TW': 'START GAME · 開始遊戲', en: 'START GAME', ja: 'START GAME・ゲーム開始' },
   titleOptions: { 'zh-TW': 'OPTIONS · 系統設定', en: 'OPTIONS', ja: 'OPTIONS・オプション' },
   titlePressHint: {
-    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.5',
-    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V2.5',
-    ja: 'CYBER PANTHEON 製作委員会 · V2.5',
+    'zh-TW': 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.0',
+    en: 'CYBER PANTHEON PRODUCTION COMMITTEE · V3.0',
+    ja: 'CYBER PANTHEON 製作委員会 · V3.0',
   },
   difficultyHeading: {
     'zh-TW': '選擇挑戰難度',
@@ -422,6 +423,7 @@ export const UI_TEXT = {
   optBgmVol: { 'zh-TW': '背景音樂音量 (BGM)', en: 'BGM Volume', ja: 'BGM音量' },
   optSfxVol: { 'zh-TW': '戰鬥音效音量 (SFX)', en: 'SFX Volume', ja: 'SE音量' },
   optLanguage: { 'zh-TW': '顯示語言 (Language)', en: 'Language', ja: '表示言語' },
+  optQuality: { 'zh-TW': '畫質預設 (Graphics)', en: 'Graphics Quality', ja: 'グラフィック品質' },
   optControlsTitle: { 'zh-TW': '操作鍵位一覽', en: 'CONTROLS', ja: '操作キー一覧' },
   optOn: { 'zh-TW': '開啟', en: 'ON', ja: 'ON' },
   optOff: { 'zh-TW': '關閉', en: 'OFF', ja: 'OFF' },

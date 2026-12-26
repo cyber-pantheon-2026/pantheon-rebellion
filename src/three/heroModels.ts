@@ -226,6 +226,7 @@ export interface VrmMixamoPackConfig {
   weapon?: {
     glbUrl: string;
     scale: number;
+    attachBoneName?: string;
     pivotPos: [number, number, number];
     pivotRot: [number, number, number];
     offsetY: number;
@@ -233,13 +234,12 @@ export interface VrmMixamoPackConfig {
 }
 
 /**
- * Unified Commercial VRoid VRM + Mixamo Anim Pack Registry.
- * Flip `enabled: true` once 3D Artist delivers `deepseek_vroid.vrm` or `chatgpt_vroid.vrm`
- * to activate instant 1-line hot-swap with full raw-node Mixamo mocap + SpringBone physics!
+ * Unified Commercial VRoid VRM + Mixamo Anim Pack Registry (v3.0 — ALL 3 HEROES LIVE!).
+ * DeepSeek (Maid-Assassin) + Gemini (Starlight Mage) + ChatGPT (White Dragon Paladin).
  */
 export const VRM_HERO_PACKS: Partial<Record<HeroId, VrmMixamoPackConfig>> = {
   deepseek: {
-    enabled: false, // Pending 3D Artist delivery of deepseek_vroid.vrm + deepseek_anims.glb
+    enabled: true,
     vrmUrl: './assets/models/deepseek_vroid.vrm',
     animsUrl: './assets/models/deepseek_anims.glb',
     targetHeight: 1.66,
@@ -258,10 +258,18 @@ export const VRM_HERO_PACKS: Partial<Record<HeroId, VrmMixamoPackConfig>> = {
     },
   },
   chatgpt: {
-    enabled: false, // Pending 3D Artist delivery of chatgpt_vroid.vrm + chatgpt_anims.glb
+    enabled: true,
     vrmUrl: './assets/models/chatgpt_vroid.vrm',
     animsUrl: './assets/models/chatgpt_anims.glb',
     targetHeight: 1.68,
+    weapon: {
+      glbUrl: './assets/models/dragon_lance.glb',
+      scale: 0.95,
+      attachBoneName: 'J_Bip_R_Hand',
+      pivotPos: [0.02, 0.01, 0.02],
+      pivotRot: [Math.PI * 0.48, 0.05, -0.15],
+      offsetY: 0.0,
+    },
   },
 };
 
@@ -321,6 +329,7 @@ async function loadVrmWithMixamoRig(
 
     let wandPivot: THREE.Group | null = null;
     let spinTarget: THREE.Object3D | null = null;
+    let weaponAttachedToBone = false;
     if (pack.weapon) {
       wandPivot = new THREE.Group();
       wandPivot.position.set(...pack.weapon.pivotPos);
@@ -337,7 +346,20 @@ async function loadVrmWithMixamoRig(
         wandPivot.add(fb.wandGroup);
         spinTarget = fb.spinTarget;
       }
-      modelRoot.add(vrm.scene, wandPivot);
+
+      const handBone = pack.weapon.attachBoneName
+        ? vrm.scene.getObjectByName(pack.weapon.attachBoneName)
+        : null;
+      if (handBone) {
+        // Mount directly onto raw Mixamo hand bone (e.g. J_Bip_R_Hand for ChatGPT's Dragon Lance!)
+        // Compensate parent vrm.scene scale so weapon preserves true world-meter proportions!
+        wandPivot.scale.setScalar(1 / Math.max(0.2, scale));
+        handBone.add(wandPivot);
+        weaponAttachedToBone = true;
+        modelRoot.add(vrm.scene);
+      } else {
+        modelRoot.add(vrm.scene, wandPivot);
+      }
     } else {
       modelRoot.add(vrm.scene);
     }
@@ -426,7 +448,7 @@ async function loadVrmWithMixamoRig(
           vrm.expressionManager?.update();
           vrm.springBoneManager?.update(dt);
 
-          if (wandPivot) {
+          if (wandPivot && !weaponAttachedToBone) {
             if (atkProg > 0) {
               wandPivot.rotation.x = 0.22 - Math.sin(atkProg * Math.PI) * 1.15;
               wandPivot.rotation.y = 0.12 + Math.sin(atkProg * Math.PI) * 0.52;

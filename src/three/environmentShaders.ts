@@ -349,7 +349,7 @@ export function createFountainMistSystem(
  */
 export function createWindGrassField(
   parent: THREE.Object3D,
-  count = 1650,
+  count = 450,
   sunDir = new THREE.Vector3(0.82, 0.34, 0.44).normalize(),
 ): { uTime: { value: number }; dispose: () => void } {
   const uTime = { value: 0 };
@@ -446,7 +446,9 @@ export function createWindGrassField(
 
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.name = 'Outer_Hills_WindGrass';
-  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = true;
 
   const dummy = new THREE.Object3D();
   let placed = 0;
@@ -477,14 +479,17 @@ export function createWindGrassField(
 
     dummy.position.set(x, hillY, z);
     dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-    const sc = 0.85 + Math.random() * 0.95;
-    dummy.scale.set(sc, sc * (0.9 + Math.random() * 0.55), sc);
+    const sc = 1.15 + Math.random() * 1.05;
+    dummy.scale.set(sc, sc * (0.95 + Math.random() * 0.5), sc);
     dummy.updateMatrix();
     mesh.setMatrixAt(placed, dummy.matrix);
     placed++;
   }
   mesh.count = placed;
   mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
   parent.add(mesh);
 
   const dispose = () => {

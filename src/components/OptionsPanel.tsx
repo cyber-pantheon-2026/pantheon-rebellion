@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CONTROL_GUIDE_ROWS, pickText, UI_TEXT } from '../data/gameData';
-import type { GameSettings, Locale } from '../types/game';
+import type { GameSettings, GraphicsQuality, Locale } from '../types/game';
 
 interface OptionsPanelProps {
   locale: Locale;
@@ -11,7 +11,8 @@ interface OptionsPanelProps {
 }
 
 const LOCALES: Locale[] = ['zh-TW', 'en', 'ja'];
-const ROW_COUNT = 7;
+const QUALITIES: GraphicsQuality[] = ['low', 'medium', 'high'];
+const ROW_COUNT = 8;
 
 export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   locale,
@@ -57,6 +58,9 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
           const next = Math.round(Math.max(0, Math.min(1, settings.sfxVolume + dir * 0.05)) * 100) / 100;
           onChangeSettings({ sfxVolume: next });
         } else if (focusIdx === 6) {
+          const curIdx = QUALITIES.indexOf(settings.quality ?? 'medium');
+          onChangeSettings({ quality: QUALITIES[(curIdx + dir + QUALITIES.length) % QUALITIES.length] });
+        } else if (focusIdx === 7) {
           const curIdx = LOCALES.indexOf(locale);
           onChangeLocale(LOCALES[(curIdx + dir + LOCALES.length) % LOCALES.length]);
         }
@@ -66,6 +70,9 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         else if (focusIdx === 1) onChangeSettings({ invertCameraX: !settings.invertCameraX });
         else if (focusIdx === 2) onChangeSettings({ invertCameraY: !settings.invertCameraY });
         else if (focusIdx === 6) {
+          const curIdx = QUALITIES.indexOf(settings.quality ?? 'medium');
+          onChangeSettings({ quality: QUALITIES[(curIdx + 1) % QUALITIES.length] });
+        } else if (focusIdx === 7) {
           const curIdx = LOCALES.indexOf(locale);
           onChangeLocale(LOCALES[(curIdx + 1) % LOCALES.length]);
         }
@@ -207,6 +214,26 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             <div
               className={`dmc-opt-row ${focusIdx === 6 ? 'kbd-focus' : ''}`}
               onMouseEnter={() => setFocusIdx(6)}
+            >
+              <span>{pickText(UI_TEXT.optQuality, locale)}</span>
+              <div className="locale-group">
+                {QUALITIES.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className={`loc-btn ${(settings.quality ?? 'medium') === q ? 'active' : ''}`}
+                    onClick={() => onChangeSettings({ quality: q })}
+                    data-testid={`opt-quality-${q}`}
+                  >
+                    {q.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              className={`dmc-opt-row ${focusIdx === 7 ? 'kbd-focus' : ''}`}
+              onMouseEnter={() => setFocusIdx(7)}
             >
               <span>{pickText(UI_TEXT.optLanguage, locale)}</span>
               <div className="locale-group">

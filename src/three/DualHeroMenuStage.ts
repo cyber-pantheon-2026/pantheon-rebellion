@@ -63,13 +63,13 @@ export class DualHeroMenuStage {
 
     const { renderer, tier } = createSafeWebGLRenderer(true);
     this.renderer = renderer;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
@@ -88,23 +88,23 @@ export class DualHeroMenuStage {
     this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x24173c, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff5e4, 2.05);
+    this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.55);
     this.keyLight.position.set(4.6, 7.5, 5.2);
     configureCrispSunShadow(this.keyLight, 6);
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 28;
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x67e8f9, 1.65);
+    this.rimLight = new THREE.DirectionalLight(0x67e8f9, 1.25);
     this.rimLight.position.set(-4.5, 3.8, -4.6);
     this.scene.add(this.rimLight);
 
-    this.accentLight = new THREE.PointLight(0x38bdf8, 3.4, 15);
+    this.accentLight = new THREE.PointLight(0x38bdf8, 2.2, 15);
     this.accentLight.position.set(0, 2.35, 1.35);
     this.scene.add(this.accentLight);
 
-    // Warm anime face portrait key light so hero face & eyes glow crisply on Title/Hub!
-    const faceFill = new THREE.PointLight(0xfff4e6, 2.4, 8.5);
+    // Balanced warm anime face portrait key light (crisp shading on pure-white ChatGPT too!)
+    const faceFill = new THREE.PointLight(0xfff4e6, 1.35, 8.5);
     faceFill.position.set(0.35, 1.55, 2.15);
     this.scene.add(faceFill);
 

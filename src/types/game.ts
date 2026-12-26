@@ -36,6 +36,8 @@ export interface DifficultyDef {
   enemyCdMul: number;
 }
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
 export interface GameSettings {
   showTutorials: boolean;
   invertCameraX: boolean;
@@ -43,6 +45,7 @@ export interface GameSettings {
   gamma: number;
   bgmVolume: number;
   sfxVolume: number;
+  quality: GraphicsQuality;
 }
 
 export interface HeroDef {
@@ -151,8 +154,13 @@ export interface CombatHudSnapshot {
   activeAnim: string;
   isAirborne: boolean;
   fps: number;
+  frameMs: number;
   drawCalls: number;
   triangles: number;
+  gpuRenderer: string;
+  quality: GraphicsQuality;
+  autoPerfActive: boolean;
+  postEnabled: boolean;
   bgmState: string;
   colliderCount: number;
   triggerCount: number;

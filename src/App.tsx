@@ -656,6 +656,10 @@ export const App: React.FC = () => {
               stageEngineRef.current?.getDebugApi().setDebugMaterialMode(matMode);
               setDebugState((prev) => ({ ...prev, materialMode: matMode }));
             }}
+            onChangeQuality={(quality) => {
+              handleChangeSettings({ quality });
+              stageEngineRef.current?.getDebugApi().setGraphicsQuality(quality);
+            }}
             onRebakeProbe={() => stageEngineRef.current?.getDebugApi().rebakeReflectionProbe()}
             onFillUltimate={() => stageEngineRef.current?.getDebugApi().fillUltimate()}
             onTeleportZone2={() => stageEngineRef.current?.getDebugApi().teleportToZone(2)}
@@ -734,6 +738,10 @@ export const App: React.FC = () => {
             onChangeMaterialMode={(matMode: MaterialDebugMode) => {
               stageEngineRef.current?.getDebugApi().setDebugMaterialMode(matMode);
               setDebugState((prev) => ({ ...prev, materialMode: matMode }));
+            }}
+            onChangeQuality={(quality) => {
+              handleChangeSettings({ quality });
+              stageEngineRef.current?.getDebugApi().setGraphicsQuality(quality);
             }}
             onRebakeProbe={() => stageEngineRef.current?.getDebugApi().rebakeReflectionProbe()}
             onFillUltimate={() => stageEngineRef.current?.getDebugApi().fillUltimate()}

@@ -271,21 +271,25 @@ gl_FragColor.rgb += uPrimoRimColor * pFresnel * pRimMask * uPrimoRimStrength;
 }
 
 /**
- * Configures high-resolution soft sun shadows with calibrated bias & normalBias
+ * Configures crisp sun shadows (1024x1024 default for 60FPS!) with calibrated bias & normalBias
  * to eliminate architectural shadow acne & banding stripes!
  */
-export function configureCrispSunShadow(sun: THREE.DirectionalLight, halfExtent = 26): void {
+export function configureCrispSunShadow(
+  sun: THREE.DirectionalLight,
+  halfExtent = 24,
+  mapSize = 1024,
+): void {
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.00018;
-  sun.shadow.normalBias = 0.048;
-  sun.shadow.radius = 2.6;
+  sun.shadow.mapSize.set(mapSize, mapSize);
+  sun.shadow.bias = -0.00022;
+  sun.shadow.normalBias = 0.045;
+  sun.shadow.radius = 1.6;
   sun.shadow.camera.left = -halfExtent;
   sun.shadow.camera.right = halfExtent;
   sun.shadow.camera.top = halfExtent;
   sun.shadow.camera.bottom = -halfExtent;
   sun.shadow.camera.near = 2;
-  sun.shadow.camera.far = 96;
+  sun.shadow.camera.far = 88;
 }
 
 /**
@@ -356,24 +360,31 @@ export interface SafePostPipeline {
   render: (dt: number) => void;
   setSize: (w: number, h: number) => void;
   setGamma: (gamma: number) => void;
+  setEnabled: (enabled: boolean) => void;
+  isEnabled: () => boolean;
   dispose: () => void;
   readonly usingComposer: boolean;
 }
 
-function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
+export function getWebGLRendererName(renderer: THREE.WebGLRenderer): string {
   try {
     const gl = renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) {
-      const name = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
-      if (/swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(name)) {
-        return true;
-      }
+      const raw = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '').trim();
+      if (raw) return raw;
     }
+    const fallback = String(gl.getParameter(gl.RENDERER) ?? '').trim();
+    if (fallback) return fallback;
   } catch {
     // ignore
   }
-  return false;
+  return 'WebGL';
+}
+
+export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
+  const name = getWebGLRendererName(renderer);
+  return /swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(name);
 }
 
 export function createSafePostPipeline(
@@ -382,6 +393,7 @@ export function createSafePostPipeline(
   camera: THREE.Camera,
   tier: WebGLFallbackTier,
   baseExposure = 1.06,
+  initialEnabled = true,
 ): SafePostPipeline {
   let gammaFactor = 1.0;
   const applyExposure = () => {
@@ -399,33 +411,36 @@ export function createSafePostPipeline(
         gammaFactor = g;
         applyExposure();
       },
+      setEnabled: () => {},
+      isEnabled: () => false,
       dispose: () => {},
     };
   }
 
   try {
+    // CRITICAL 60FPS FIX: multisampling: 0 kills WebGL2 MSAA resolve stalls on Linux/Wayland & integrated GPUs!
     const composer = new EffectComposer(renderer, {
-      multisampling: renderer.capabilities.isWebGL2 ? 4 : 0,
+      multisampling: 0,
     });
     const renderPass = new RenderPass(scene, camera);
     const bloom = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.78,
-      luminanceSmoothing: 0.24,
-      intensity: 0.56,
+      luminanceThreshold: 0.82,
+      luminanceSmoothing: 0.22,
+      intensity: 0.44,
     });
     const colorGrade = new BrightnessContrastEffect({
-      brightness: -0.02,
-      contrast: 0.09,
+      brightness: -0.015,
+      contrast: 0.07,
     });
     const saturation = new HueSaturationEffect({
-      hue: 0.015,
-      saturation: 0.1,
+      hue: 0.012,
+      saturation: 0.08,
     });
     const vignette = new VignetteEffect({
       eskil: false,
-      offset: 0.36,
-      darkness: 0.42,
+      offset: 0.38,
+      darkness: 0.36,
     });
     const toneMapping = new ToneMappingEffect({
       mode: ToneMappingMode.ACES_FILMIC,
@@ -434,12 +449,19 @@ export function createSafePostPipeline(
     composer.addPass(renderPass);
     composer.addPass(effectPass);
 
+    let enabled = initialEnabled;
+
     return {
       usingComposer: true,
       render: (dt) => {
+        if (!enabled) {
+          renderer.render(scene, camera);
+          return;
+        }
         try {
           composer.render(dt);
         } catch {
+          enabled = false;
           renderer.render(scene, camera);
         }
       },
@@ -451,6 +473,10 @@ export function createSafePostPipeline(
         gammaFactor = g;
         applyExposure();
       },
+      setEnabled: (flag) => {
+        enabled = flag;
+      },
+      isEnabled: () => enabled,
       dispose: () => {
         composer.dispose();
       },
@@ -464,6 +490,8 @@ export function createSafePostPipeline(
         gammaFactor = g;
         applyExposure();
       },
+      setEnabled: () => {},
+      isEnabled: () => false,
       dispose: () => {},
     };
   }
