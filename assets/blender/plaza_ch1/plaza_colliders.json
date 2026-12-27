@@ -1,0 +1,522 @@
+{
+  "coordinate_system": "glTF / Three.js Y-up (x = blender_x, y = blender_z, z = -blender_y)",
+  "buildings": [
+    {
+      "name": "Building_SW_Gate",
+      "minX": -16.62,
+      "maxX": -8.98,
+      "minY": 0.0,
+      "maxY": 11.824,
+      "minZ": 14.58,
+      "maxZ": 24.42
+    },
+    {
+      "name": "Building_SE_Gate",
+      "minX": 8.98,
+      "maxX": 16.62,
+      "minY": 0.0,
+      "maxY": 12.024,
+      "minZ": 14.58,
+      "maxZ": 24.42
+    },
+    {
+      "name": "Building_W1",
+      "minX": -19.12,
+      "maxX": -10.45,
+      "minY": 0.0,
+      "maxY": 12.748,
+      "minZ": -0.62,
+      "maxZ": 9.62
+    },
+    {
+      "name": "Building_W2",
+      "minX": -19.334,
+      "maxX": -8.974,
+      "minY": 0.0,
+      "maxY": 14.832,
+      "minZ": -12.287,
+      "maxZ": -0.76
+    },
+    {
+      "name": "Building_E1",
+      "minX": 10.45,
+      "maxX": 19.12,
+      "minY": 0.0,
+      "maxY": 13.148,
+      "minZ": -0.72,
+      "maxZ": 9.72
+    },
+    {
+      "name": "Building_E2",
+      "minX": 9.045,
+      "maxX": 19.406,
+      "minY": 0.0,
+      "maxY": 14.384,
+      "minZ": -11.95,
+      "maxZ": -0.424
+    },
+    {
+      "name": "Building_NW",
+      "minX": -16.9,
+      "maxX": -5.367,
+      "minY": 0.0,
+      "maxY": 14.732,
+      "minZ": -20.987,
+      "maxZ": -10.204
+    },
+    {
+      "name": "Building_NE",
+      "minX": 5.367,
+      "maxX": 16.9,
+      "minY": 0.0,
+      "maxY": 14.332,
+      "minZ": -20.987,
+      "maxZ": -10.204
+    },
+    {
+      "name": "Building_BV_W1",
+      "minX": -19.62,
+      "maxX": -11.55,
+      "minY": 0.0,
+      "maxY": 13.024,
+      "minZ": -33.42,
+      "maxZ": -22.58
+    },
+    {
+      "name": "Building_BV_E1",
+      "minX": 11.55,
+      "maxX": 19.62,
+      "minY": 0.0,
+      "maxY": 13.224,
+      "minZ": -33.42,
+      "maxZ": -22.58
+    },
+    {
+      "name": "Building_BV_W2",
+      "minX": -19.62,
+      "maxX": -11.55,
+      "minY": 0.0,
+      "maxY": 14.832,
+      "minZ": -47.78,
+      "maxZ": -36.48
+    },
+    {
+      "name": "Building_BV_E2",
+      "minX": 11.55,
+      "maxX": 19.62,
+      "minY": 0.0,
+      "maxY": 14.384,
+      "minZ": -47.52,
+      "maxZ": -36.22
+    }
+  ],
+  "gate_wing_walls": [
+    {
+      "name": "GateWing_-13.8_-24.8",
+      "minX": -18.4,
+      "maxX": -9.2,
+      "minY": 0.0,
+      "maxY": 7.6,
+      "minZ": 21.7,
+      "maxZ": 27.9
+    },
+    {
+      "name": "GateWing_+13.8_-24.8",
+      "minX": 9.2,
+      "maxX": 18.4,
+      "minY": 0.0,
+      "maxY": 7.6,
+      "minZ": 21.7,
+      "maxZ": 27.9
+    },
+    {
+      "name": "GateWing_-7.6_-26.2",
+      "minX": -9.9,
+      "maxX": -5.3,
+      "minY": 0.0,
+      "maxY": 7.6,
+      "minZ": 24.6,
+      "maxZ": 27.8
+    },
+    {
+      "name": "GateWing_+7.6_-26.2",
+      "minX": 5.3,
+      "maxX": 9.9,
+      "minY": 0.0,
+      "maxY": 7.6,
+      "minZ": 24.6,
+      "maxZ": 27.8
+    },
+    {
+      "name": "GateWing_-16.2_-20.5",
+      "minX": -17.8,
+      "maxX": -14.6,
+      "minY": 0.0,
+      "maxY": 6.8,
+      "minZ": 15.8,
+      "maxZ": 25.2
+    },
+    {
+      "name": "GateWing_+16.2_-20.5",
+      "minX": 14.6,
+      "maxX": 17.8,
+      "minY": 0.0,
+      "maxY": 6.8,
+      "minZ": 15.8,
+      "maxZ": 25.2
+    },
+    {
+      "name": "GateWing_-13.4_+51.6",
+      "minX": -17.8,
+      "maxX": -9.0,
+      "minY": 0.0,
+      "maxY": 8.8,
+      "minZ": -56.9,
+      "maxZ": -46.3
+    },
+    {
+      "name": "GateWing_+13.4_+51.6",
+      "minX": 9.0,
+      "maxX": 17.8,
+      "minY": 0.0,
+      "maxY": 8.8,
+      "minZ": -56.9,
+      "maxZ": -46.3
+    },
+    {
+      "name": "GateWing_-7.9_+54.4",
+      "minX": -10.0,
+      "maxX": -5.8,
+      "minY": 0.0,
+      "maxY": 9.6,
+      "minZ": -56.5,
+      "maxZ": -52.3
+    },
+    {
+      "name": "GateWing_+7.9_+54.4",
+      "minX": 5.8,
+      "maxX": 10.0,
+      "minY": 0.0,
+      "maxY": 9.6,
+      "minZ": -56.5,
+      "maxZ": -52.3
+    }
+  ],
+  "low_walls": [
+    {
+      "name": "Zone1_SouthParapet_L",
+      "minX": -15.25,
+      "maxX": -3.95,
+      "minY": 0.0,
+      "maxY": 1.1,
+      "minZ": 15.21,
+      "maxZ": 15.99,
+      "topY": 1.1
+    },
+    {
+      "name": "Zone1_SouthParapet_R",
+      "minX": 3.95,
+      "maxX": 15.25,
+      "minY": 0.0,
+      "maxY": 1.1,
+      "minZ": 15.21,
+      "maxZ": 15.99,
+      "topY": 1.1
+    },
+    {
+      "name": "Boulevard_LowWall_L",
+      "minX": -12.225,
+      "maxX": -11.375,
+      "minY": 0.0,
+      "maxY": 1.54,
+      "minZ": -55.1,
+      "maxZ": -15.9,
+      "topY": 1.54
+    },
+    {
+      "name": "Boulevard_LowWall_R",
+      "minX": 11.375,
+      "maxX": 12.225,
+      "minY": 0.0,
+      "maxY": 1.54,
+      "minZ": -55.1,
+      "maxZ": -15.9,
+      "topY": 1.54
+    }
+  ],
+  "iron_gates": [
+    {
+      "name": "South_Iron_Gate",
+      "minX": -5.6,
+      "maxX": 5.6,
+      "minY": 0.0,
+      "maxY": 7.6,
+      "minZ": 27.1,
+      "maxZ": 27.5
+    },
+    {
+      "name": "North_Iron_Gate",
+      "minX": -4.02,
+      "maxX": 4.02,
+      "minY": 0.0,
+      "maxY": 7.62,
+      "minZ": -55.725,
+      "maxZ": -55.275
+    }
+  ],
+  "fountain": {
+    "name": "Plaza_Fountain",
+    "centerX": 0.0,
+    "centerZ": 0.0,
+    "radius": 3.46,
+    "basinTopY": 1.06
+  },
+  "planters_rect": [
+    {
+      "minX": -6.25,
+      "maxX": -3.35,
+      "minY": 0.0,
+      "maxY": 0.61,
+      "minZ": 11.9,
+      "maxZ": 13.3,
+      "name": "Planter_Rect_1",
+      "topY": 0.61
+    },
+    {
+      "minX": 3.35,
+      "maxX": 6.25,
+      "minY": 0.0,
+      "maxY": 0.61,
+      "minZ": 11.9,
+      "maxZ": 13.3,
+      "name": "Planter_Rect_2",
+      "topY": 0.61
+    },
+    {
+      "minX": -9.45,
+      "maxX": -6.55,
+      "minY": 0.0,
+      "maxY": 0.61,
+      "minZ": -8.3,
+      "maxZ": -6.9,
+      "name": "Planter_Rect_3",
+      "topY": 0.61
+    },
+    {
+      "minX": 6.55,
+      "maxX": 9.45,
+      "minY": 0.0,
+      "maxY": 0.61,
+      "minZ": -8.3,
+      "maxZ": -6.9,
+      "name": "Planter_Rect_4",
+      "topY": 0.61
+    }
+  ],
+  "planters_oct": [
+    {
+      "minX": -13.28,
+      "maxX": -10.32,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": 10.92,
+      "maxZ": 13.88,
+      "name": "Planter_Oct_01",
+      "radius": 1.48,
+      "topY": 0.56
+    },
+    {
+      "minX": 10.32,
+      "maxX": 13.28,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": 10.92,
+      "maxZ": 13.88,
+      "name": "Planter_Oct_02",
+      "radius": 1.48,
+      "topY": 0.56
+    },
+    {
+      "minX": -12.221,
+      "maxX": -9.379,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -11.021,
+      "maxZ": -8.179,
+      "name": "Planter_Oct_03",
+      "radius": 1.421,
+      "topY": 0.56
+    },
+    {
+      "minX": 9.379,
+      "maxX": 12.221,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -11.021,
+      "maxZ": -8.179,
+      "name": "Planter_Oct_04",
+      "radius": 1.421,
+      "topY": 0.56
+    },
+    {
+      "minX": -10.65,
+      "maxX": -7.75,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -22.05,
+      "maxZ": -19.15,
+      "name": "Planter_Oct_05",
+      "radius": 1.45,
+      "topY": 0.56
+    },
+    {
+      "minX": 7.75,
+      "maxX": 10.65,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -22.05,
+      "maxZ": -19.15,
+      "name": "Planter_Oct_06",
+      "radius": 1.45,
+      "topY": 0.56
+    },
+    {
+      "minX": -10.998,
+      "maxX": -7.802,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -29.598,
+      "maxZ": -26.402,
+      "name": "Planter_Oct_07",
+      "radius": 1.598,
+      "topY": 0.56
+    },
+    {
+      "minX": 7.802,
+      "maxX": 10.998,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -29.598,
+      "maxZ": -26.402,
+      "name": "Planter_Oct_08",
+      "radius": 1.598,
+      "topY": 0.56
+    },
+    {
+      "minX": -10.998,
+      "maxX": -7.802,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -39.098,
+      "maxZ": -35.902,
+      "name": "Planter_Oct_09",
+      "radius": 1.598,
+      "topY": 0.56
+    },
+    {
+      "minX": 7.802,
+      "maxX": 10.998,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -39.098,
+      "maxZ": -35.902,
+      "name": "Planter_Oct_10",
+      "radius": 1.598,
+      "topY": 0.56
+    },
+    {
+      "minX": -10.354,
+      "maxX": -7.246,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -47.354,
+      "maxZ": -44.246,
+      "name": "Planter_Oct_11",
+      "radius": 1.554,
+      "topY": 0.56
+    },
+    {
+      "minX": 7.246,
+      "maxX": 10.354,
+      "minY": 0.0,
+      "maxY": 0.56,
+      "minZ": -47.354,
+      "maxZ": -44.246,
+      "name": "Planter_Oct_12",
+      "radius": 1.554,
+      "topY": 0.56
+    }
+  ],
+  "benches": [
+    {
+      "minX": -5.71,
+      "maxX": -5.09,
+      "minY": 0.0,
+      "maxY": 1.0,
+      "minZ": -0.97,
+      "maxZ": 0.97,
+      "name": "Bench_1",
+      "topY": 0.5
+    },
+    {
+      "minX": 5.09,
+      "maxX": 5.71,
+      "minY": 0.0,
+      "maxY": 1.0,
+      "minZ": -0.97,
+      "maxZ": 0.97,
+      "name": "Bench_2",
+      "topY": 0.5
+    },
+    {
+      "minX": -0.97,
+      "maxX": 0.97,
+      "minY": 0.0,
+      "maxY": 1.0,
+      "minZ": 5.89,
+      "maxZ": 6.51,
+      "name": "Bench_3",
+      "topY": 0.5
+    }
+  ],
+  "stalls": [
+    {
+      "name": "Stall_Weapon",
+      "counter": {
+        "minX": -10.98,
+        "maxX": -7.82,
+        "minY": 0.0,
+        "maxY": 1.44,
+        "minZ": -4.718,
+        "maxZ": 1.38
+      },
+      "awning": {
+        "minX": -10.856,
+        "maxX": -7.16,
+        "minY": 2.48,
+        "maxY": 3.7,
+        "minZ": -3.888,
+        "maxZ": 1.488
+      }
+    },
+    {
+      "name": "Stall_Cafe",
+      "counter": {
+        "minX": 7.82,
+        "maxX": 10.98,
+        "minY": 0.0,
+        "maxY": 1.44,
+        "minZ": -3.78,
+        "maxZ": 2.318
+      },
+      "awning": {
+        "minX": 7.16,
+        "maxX": 10.856,
+        "minY": 2.48,
+        "maxY": 3.7,
+        "minZ": -3.888,
+        "maxZ": 1.488
+      }
+    }
+  ]
+}

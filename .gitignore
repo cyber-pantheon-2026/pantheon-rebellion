@@ -3,3 +3,7 @@ dist/
 godot/.godot/
 .DS_Store
 *.log
+
+__pycache__/
+*.pyc
+*.blend1

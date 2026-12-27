@@ -1,0 +1,108 @@
+{
+  "coordinate_system": "glTF / Three.js Y-up (x = bx, y = bz, z = -by)",
+  "arena_center": [
+    0.0,
+    0.0
+  ],
+  "playable_radius": 19.4,
+  "north_stairs_z": -19.2,
+  "south_gate_z": 20.8,
+  "braziers": [
+    {
+      "name": "Brazier_1",
+      "x": 15.152,
+      "z": -6.276,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_2",
+      "x": 6.276,
+      "z": -15.152,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_3",
+      "x": -6.276,
+      "z": -15.152,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_4",
+      "x": -15.152,
+      "z": -6.276,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_5",
+      "x": -15.152,
+      "z": 6.276,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_6",
+      "x": -6.276,
+      "z": 15.152,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_7",
+      "x": 6.276,
+      "z": 15.152,
+      "radius": 0.68,
+      "topY": 2.02
+    },
+    {
+      "name": "Brazier_8",
+      "x": 15.152,
+      "z": 6.276,
+      "radius": 0.68,
+      "topY": 2.02
+    }
+  ],
+  "suppression_pylons": [
+    {
+      "name": "SuppressPylon_1",
+      "x": 9.192,
+      "z": -9.192,
+      "radius": 0.86,
+      "topY": 4.45
+    },
+    {
+      "name": "SuppressPylon_2",
+      "x": -9.192,
+      "z": -9.192,
+      "radius": 0.86,
+      "topY": 4.45
+    },
+    {
+      "name": "SuppressPylon_3",
+      "x": -9.192,
+      "z": 9.192,
+      "radius": 0.86,
+      "topY": 4.45
+    },
+    {
+      "name": "SuppressPylon_4",
+      "x": 9.192,
+      "z": 9.192,
+      "radius": 0.86,
+      "topY": 4.45
+    }
+  ],
+  "spawn_player": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 13.5
+  },
+  "spawn_boss": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": -6.5
+  }
+}
