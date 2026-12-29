@@ -14,7 +14,8 @@
     "postprocessing": "^6.39.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "three.quarks": "^0.15.6"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

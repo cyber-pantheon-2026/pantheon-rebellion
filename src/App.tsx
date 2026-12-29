@@ -5,6 +5,7 @@ import { DualHeroMenuOverlay } from './components/DualHeroMenuOverlay';
 import { LoadingScreen, type LoadingScreenState } from './components/LoadingScreen';
 import { LocalAreaMap } from './components/LocalAreaMap';
 import { OptionsPanel } from './components/OptionsPanel';
+import { SceneEditorView } from './components/SceneEditorView';
 import { DIFFICULTIES, getStageDef, pickText, UI_TEXT } from './data/gameData';
 import { getAssetCacheStats, type AssetCacheStats } from './engine/assetCache';
 import { rebellionAudio } from './systems/audioSynth';
@@ -383,16 +384,23 @@ export const App: React.FC = () => {
     if (mode !== 'title' || optionsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (titleSubView === 'root') {
-        if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') {
           e.preventDefault();
           rebellionAudio.play('click');
-          setTitleFocusIdx((i) => (i === 0 ? 1 : 0));
+          setTitleFocusIdx((i) => (i + 2) % 3);
+        } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+          e.preventDefault();
+          rebellionAudio.play('click');
+          setTitleFocusIdx((i) => (i + 1) % 3);
         } else if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           if (titleFocusIdx === 0) {
             rebellionAudio.ensureAmbientBgm();
             rebellionAudio.play('slash1');
             setTitleSubView('start');
+          } else if (titleFocusIdx === 1) {
+            rebellionAudio.play('click');
+            setMode('editor');
           } else {
             rebellionAudio.play('click');
             setOptionsOpen(true);
@@ -508,12 +516,33 @@ export const App: React.FC = () => {
                   onMouseEnter={() => setTitleFocusIdx(1)}
                   onClick={() => {
                     rebellionAudio.play('click');
+                    setMode('editor');
+                  }}
+                  data-testid="title-editor-btn"
+                >
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {titleFocusIdx === 1 ? '▶' : ''}
+                  </span>
+                  <span>
+                    {locale === 'zh-TW'
+                      ? '⚙ 3D 場景編輯器 · SCENE EDITOR'
+                      : locale === 'ja'
+                        ? '⚙ 3D シーンエディタ · SCENE EDITOR'
+                        : '⚙ 3D SCENE EDITOR'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`dmc-nav-item ${titleFocusIdx === 2 ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setTitleFocusIdx(2)}
+                  onClick={() => {
+                    rebellionAudio.play('click');
                     setOptionsOpen(true);
                   }}
                   data-testid="title-options-btn"
                 >
                   <span className="dmc-nav-chevron" aria-hidden="true">
-                    {titleFocusIdx === 1 ? '▶' : ''}
+                    {titleFocusIdx === 2 ? '▶' : ''}
                   </span>
                   <span>{pickText(UI_TEXT.titleOptions, locale)}</span>
                 </button>
@@ -703,6 +732,20 @@ export const App: React.FC = () => {
           />
         )}
       </div>
+    );
+  }
+
+  // ==================== SCREEN 1.5: 3D ECS SCENE EDITOR ====================
+  if (mode === 'editor') {
+    return (
+      <SceneEditorView
+        locale={locale}
+        onBackTitle={() => {
+          rebellionAudio.play('click');
+          setTitleSubView('root');
+          setMode('title');
+        }}
+      />
     );
   }
 

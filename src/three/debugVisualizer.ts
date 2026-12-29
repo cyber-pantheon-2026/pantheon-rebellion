@@ -6,7 +6,7 @@ export interface DebugCircleCollider {
   z: number;
   r: number;
   h?: number;
-  kind?: 'wall' | 'platform';
+  kind?: 'wall' | 'platform' | 'perimeter';
 }
 
 export interface DebugBoxCollider {
@@ -17,7 +17,7 @@ export interface DebugBoxCollider {
   minY?: number;
   maxY?: number;
   h?: number;
-  kind?: 'wall' | 'platform' | 'ceiling';
+  kind?: 'wall' | 'platform' | 'ceiling' | 'boundary';
 }
 
 export interface DebugTriggerVolume {
@@ -92,6 +92,20 @@ export class UnityDebugVisualizer {
     transparent: true,
     opacity: 0.92,
   });
+  private readonly boundaryFillMat = new THREE.MeshBasicMaterial({
+    color: 0xec4899,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly boundaryWireMat = new THREE.MeshBasicMaterial({
+    color: 0xf472b6,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.92,
+  });
+  private uvCheckerTex: THREE.CanvasTexture | null = null;
   private readonly triggerFillMat = new THREE.MeshBasicMaterial({
     color: 0x22d3ee,
     transparent: true,
@@ -153,10 +167,21 @@ export class UnityDebugVisualizer {
     this.clearGroup(this.staticGroup);
 
     for (const c of circles) {
-      const h = c.h ?? (c.kind === 'platform' ? 0.56 : 3.2);
-      const geo = new THREE.CylinderGeometry(c.r, c.r, h, 20);
-      const fillMat = c.kind === 'platform' ? this.platformFillMat : this.wallFillMat;
-      const wireMat = c.kind === 'platform' ? this.platformWireMat : this.wallWireMat;
+      const h = c.h ?? (c.kind === 'platform' ? 0.56 : c.kind === 'perimeter' ? 4.0 : 3.2);
+      const isPerim = c.kind === 'perimeter';
+      const geo = new THREE.CylinderGeometry(c.r, c.r, h, isPerim ? 48 : 20, 1, isPerim);
+      const fillMat =
+        c.kind === 'platform'
+          ? this.platformFillMat
+          : isPerim
+            ? this.boundaryFillMat
+            : this.wallFillMat;
+      const wireMat =
+        c.kind === 'platform'
+          ? this.platformWireMat
+          : isPerim
+            ? this.boundaryWireMat
+            : this.wallWireMat;
       const fill = new THREE.Mesh(geo, fillMat);
       fill.position.set(c.x, h * 0.5, c.z);
       const wire = new THREE.Mesh(geo.clone(), wireMat);
@@ -176,13 +201,17 @@ export class UnityDebugVisualizer {
           ? this.platformFillMat
           : b.kind === 'ceiling'
             ? this.ceilingFillMat
-            : this.wallFillMat;
+            : b.kind === 'boundary'
+              ? this.boundaryFillMat
+              : this.wallFillMat;
       const wireMat =
         b.kind === 'platform'
           ? this.platformWireMat
           : b.kind === 'ceiling'
             ? this.ceilingWireMat
-            : this.wallWireMat;
+            : b.kind === 'boundary'
+              ? this.boundaryWireMat
+              : this.wallWireMat;
       const fill = new THREE.Mesh(geo, fillMat);
       fill.position.set((b.minX + b.maxX) * 0.5, minY + h * 0.5, (b.minZ + b.maxZ) * 0.5);
       const wire = new THREE.Mesh(geo.clone(), wireMat);
@@ -246,13 +275,17 @@ export class UnityDebugVisualizer {
       color: 0x38bdf8,
       wireframe: true,
     });
+    const uvCheckerMat = new THREE.MeshBasicMaterial({
+      map: this.getUvCheckerTexture(),
+      side: THREE.DoubleSide,
+    });
     const chromeMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       metalness: 0.96,
       roughness: 0.06,
       envMapIntensity: 1.5,
     });
-    this.tempDebugMaterials.push(normalMat, wireMat, chromeMat);
+    this.tempDebugMaterials.push(normalMat, wireMat, uvCheckerMat, chromeMat);
 
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -286,6 +319,8 @@ export class UnityDebugVisualizer {
         obj.material = normalMat;
       } else if (mode === 'wireframe') {
         obj.material = wireMat;
+      } else if (mode === 'uv_checker') {
+        obj.material = uvCheckerMat;
       } else if (mode === 'reflection') {
         obj.material = chromeMat;
       } else if (mode === 'albedo') {
@@ -306,6 +341,38 @@ export class UnityDebugVisualizer {
     });
   }
 
+  private getUvCheckerTexture(): THREE.CanvasTexture {
+    if (this.uvCheckerTex) return this.uvCheckerTex;
+    const size = 512;
+    const cells = 8;
+    const step = size / cells;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const palette = ['#1e293b', '#38bdf8', '#f43f5e', '#f59e0b'];
+    for (let y = 0; y < cells; y++) {
+      for (let x = 0; x < cells; x++) {
+        const isDark = (x + y) % 2 === 0;
+        const quad = (y >= 4 ? 2 : 0) + (x >= 4 ? 1 : 0);
+        ctx.fillStyle = isDark ? '#0f172a' : palette[quad];
+        ctx.fillRect(x * step, y * step, step, step);
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x * step + 1, y * step + 1, step - 2, step - 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText(`${String.fromCharCode(65 + x)}${y + 1}`, x * step + 10, y * step + 26);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    this.uvCheckerTex = tex;
+    return tex;
+  }
+
   public dispose(scene?: THREE.Scene): void {
     if (scene) this.applyMaterialDebugMode(scene, 'lit');
     this.clearGroup(this.staticGroup);
@@ -317,6 +384,9 @@ export class UnityDebugVisualizer {
     this.platformWireMat.dispose();
     this.ceilingFillMat.dispose();
     this.ceilingWireMat.dispose();
+    this.boundaryFillMat.dispose();
+    this.boundaryWireMat.dispose();
+    this.uvCheckerTex?.dispose();
     this.triggerFillMat.dispose();
     this.triggerWireMat.dispose();
     this.dynamicFillMat.dispose();

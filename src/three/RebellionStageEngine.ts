@@ -28,7 +28,9 @@ import type {
   StagePhase,
   StyleRank,
 } from '../types/game';
-import { UnityDebugVisualizer } from './debugVisualizer';
+import { UnityDebugVisualizer, type DebugBoxCollider, type DebugCircleCollider } from './debugVisualizer';
+import { QuarksVfxRig } from './quarksVfx';
+import { VolumetricLightRig } from './volumetricLighting';
 import {
   createFountainMistSystem,
   createFountainWaterShaderMaterial,
@@ -421,6 +423,8 @@ export class RebellionStageEngine {
   private triggers: ZoneTriggerBox[] = [];
   private gateGenerator: GateGeneratorUnit | null = null;
   private sparks: SparkParticle[] = [];
+  private volumetricRig: VolumetricLightRig | null = null;
+  private quarksVfx: QuarksVfxRig | null = null;
   private nextEntityId = 1;
   private nextPopupId = 1;
 
@@ -924,7 +928,8 @@ export class RebellionStageEngine {
           kind: 'wall',
         });
       }
-      this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+      this.rebuildDebugCollidersWithBoundaries();
+      this.ensureStageVisualUpgrades();
       return;
     }
 
@@ -1110,7 +1115,8 @@ export class RebellionStageEngine {
       // South Welcome Arch Overhead Stone Lintel (minY = 6.2m .. maxY = 8.1m)
       { minX: -4.4, maxX: 4.4, minZ: 21.7, maxZ: 23.3, minY: 6.2, maxY: 8.1, kind: 'ceiling' },
     );
-    this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+    this.rebuildDebugCollidersWithBoundaries();
+      this.ensureStageVisualUpgrades();
 
     // Animated Fountain Water Mist Particles + Lightweight Frustum-Culled Outer Hills Wind Grass (450 tufts)!
     const sunDir = this.sunOffset.clone().normalize();
@@ -1285,7 +1291,8 @@ export class RebellionStageEngine {
         hq.traverse((obj) => {
           obj.matrixAutoUpdate = false;
         });
-        this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+        this.rebuildDebugCollidersWithBoundaries();
+      this.ensureStageVisualUpgrades();
       } catch {
         // Safety under-floor remains intact
       }
@@ -1422,7 +1429,8 @@ export class RebellionStageEngine {
       }
 
       this.syncZoneEnvironmentVisibility();
-      this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+      this.rebuildDebugCollidersWithBoundaries();
+      this.ensureStageVisualUpgrades();
 
       // Note: Local CubeCamera Reflection Probe is baked ONCE in bootstrapStageAsync()
       // after BOTH freedom_plaza.glb AND the 2K stylized skybox are mounted!
@@ -2961,6 +2969,7 @@ export class RebellionStageEngine {
     this.spawnDmcCrystals(this.gateGenerator.pos, 9, true);
     this.gate2Open = true;
     this.gate2Mesh.visible = false;
+    this.rebuildDebugCollidersWithBoundaries();
     this.waypointBeacon.position.set(0, 0, -61);
     this.waypointBeacon.visible = true;
     this.pushHud();
@@ -2996,6 +3005,7 @@ export class RebellionStageEngine {
       } else if (!this.gate1Open) {
         this.gate1Open = true;
         this.gate1Mesh.visible = false;
+        this.rebuildDebugCollidersWithBoundaries();
         this.waypointBeacon.position.set(0, 0, -20);
         this.waypointBeacon.visible = true;
         rebellionAudio.play('gate');
@@ -3014,6 +3024,7 @@ export class RebellionStageEngine {
       } else if (!this.gate2Open && (!this.gateGenerator || this.gateGenerator.destroyed)) {
         this.gate2Open = true;
         this.gate2Mesh.visible = false;
+        this.rebuildDebugCollidersWithBoundaries();
         this.waypointBeacon.position.set(0, 0, -61);
         this.waypointBeacon.visible = true;
         rebellionAudio.play('gate');
@@ -3111,6 +3122,93 @@ export class RebellionStageEngine {
       }
     }
     return supportY;
+  }
+
+  /**
+   * Mounts 60FPS GPU Volumetric Light Shafts + `three.quarks` BatchedRenderer VFX
+   * (zero heavy raymarching, <= 2 extra draw calls).
+   */
+  private ensureStageVisualUpgrades(): void {
+    if (!this.volumetricRig) {
+      this.volumetricRig = new VolumetricLightRig({
+        colorHex: this.isGoogleHqStage ? '#38bdf8' : '#ffbe76',
+        count: 4,
+        spreadX: this.isGoogleHqStage ? 14 : 18,
+        spreadZ: this.isGoogleHqStage ? 14 : 36,
+        centerZ: this.isGoogleHqStage ? 0 : -12,
+        height: this.isGoogleHqStage ? 20 : 28,
+        radiusTop: 1.3,
+        radiusBottom: 5.2,
+        tiltX: this.isGoogleHqStage ? 0.08 : 0.2,
+        tiltZ: this.isGoogleHqStage ? -0.14 : -0.32,
+        opacity: this.isGoogleHqStage ? 0.14 : 0.13,
+      });
+      this.scene.add(this.volumetricRig.group);
+    }
+    if (!this.quarksVfx) {
+      this.quarksVfx = new QuarksVfxRig(
+        this.scene,
+        this.isGoogleHqStage ? '#38bdf8' : '#ffbe76',
+      );
+    }
+  }
+
+  /**
+   * Feeds EVERY physical collider AND every world/zone/gate clamp boundary
+   * directly into UnityDebugVisualizer so ZERO invisible blocking walls remain!
+   */
+  private rebuildDebugCollidersWithBoundaries(): void {
+    const allCircles: DebugCircleCollider[] = [...this.circleColliders];
+    const allBoxes: DebugBoxCollider[] = [...this.boxColliders];
+
+    if (this.isGoogleHqStage) {
+      allCircles.push({
+        x: 0,
+        z: 0,
+        r: ch2GoogleHqColliders.playable_radius,
+        h: 4.0,
+        kind: 'perimeter',
+      });
+    } else {
+      allBoxes.push(
+        { minX: -14.6, maxX: 14.6, minZ: 24.35, maxZ: 24.75, minY: 0, maxY: 4.0, kind: 'boundary' },
+        { minX: -14.8, maxX: -14.45, minZ: -15.0, maxZ: 24.5, minY: 0, maxY: 4.0, kind: 'boundary' },
+        { minX: 14.45, maxX: 14.8, minZ: -15.0, maxZ: 24.5, minY: 0, maxY: 4.0, kind: 'boundary' },
+        { minX: -12.0, maxX: -11.65, minZ: -54.5, maxZ: -15.0, minY: 0, maxY: 4.0, kind: 'boundary' },
+        { minX: 11.65, maxX: 12.0, minZ: -54.5, maxZ: -15.0, minY: 0, maxY: 4.0, kind: 'boundary' },
+      );
+      if (!this.gate1Open) {
+        allBoxes.push({
+          minX: -14.5,
+          maxX: 14.5,
+          minZ: -14.75,
+          maxZ: -14.45,
+          minY: 0,
+          maxY: 3.4,
+          kind: 'boundary',
+        });
+      }
+      if (!this.gate2Open) {
+        allBoxes.push({
+          minX: -11.8,
+          maxX: 11.8,
+          minZ: -54.0,
+          maxZ: -53.65,
+          minY: 0,
+          maxY: 3.4,
+          kind: 'boundary',
+        });
+      }
+      allCircles.push({
+        x: 0,
+        z: this.ch1BossCenterZ,
+        r: bossCh1Colliders.playable_radius,
+        h: 4.2,
+        kind: 'perimeter',
+      });
+    }
+
+    this.debugViz.rebuildStaticColliders(allCircles, allBoxes);
   }
 
   private resolveActorCollisions(
@@ -3363,6 +3461,12 @@ export class RebellionStageEngine {
         });
       }
       this.debugViz.syncDynamicAndTriggers(this.triggers, dynamics);
+    }
+
+    this.volumetricRig?.update(this.elapsed);
+    if (this.quarksVfx) {
+      this.quarksVfx.setCenter(this.playerPos.x, 4.5, this.playerPos.z);
+      this.quarksVfx.update(dt);
     }
 
     // Keep Golden-Hour 2048px Sunset Sun Shadow Frustum centered on player from right (+X)
@@ -4011,6 +4115,7 @@ export class RebellionStageEngine {
         if (targetZone === 2) {
           this.gate1Open = true;
           this.gate1Mesh.visible = false;
+          this.rebuildDebugCollidersWithBoundaries();
           this.playerPos.set(0, 0, -21);
           this.zone = 2;
           this.spawnZone2Wave1();
@@ -4019,6 +4124,7 @@ export class RebellionStageEngine {
           this.gate2Open = true;
           this.gate1Mesh.visible = false;
           this.gate2Mesh.visible = false;
+          this.rebuildDebugCollidersWithBoundaries();
           if (this.isGoogleHqStage) {
             for (let i = this.enemies.length - 1; i >= 0; i--) {
               if (this.enemies[i].zone === 1) {
@@ -4053,7 +4159,8 @@ export class RebellionStageEngine {
       setDebugShowColliders: (show) => {
         this.debugViz.setShowColliders(show);
         if (show) {
-          this.debugViz.rebuildStaticColliders(this.circleColliders, this.boxColliders);
+          this.rebuildDebugCollidersWithBoundaries();
+      this.ensureStageVisualUpgrades();
         }
       },
       setDebugMaterialMode: (mode) => {
@@ -4218,6 +4325,8 @@ export class RebellionStageEngine {
     this.fountainMist?.dispose();
     this.grassField?.dispose();
     this.reflectionProbe?.dispose();
+    this.volumetricRig?.dispose();
+    this.quarksVfx?.dispose(this.scene);
     this.debugViz.dispose(this.scene);
     this.envTex?.dispose();
     this.post.dispose();

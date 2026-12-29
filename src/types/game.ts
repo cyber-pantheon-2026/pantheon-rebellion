@@ -15,7 +15,7 @@ export type StageId =
 
 export type StyleRank = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
 
-export type ScreenMode = 'title' | 'stage' | 'menu';
+export type ScreenMode = 'title' | 'stage' | 'menu' | 'editor';
 
 export type StagePhase = 'cutscene' | 'playing' | 'boss_intro' | 'victory' | 'defeat';
 
@@ -110,7 +110,7 @@ export interface DamagePopup {
   color: string;
 }
 
-export type MaterialDebugMode = 'lit' | 'albedo' | 'normal' | 'wireframe' | 'reflection';
+export type MaterialDebugMode = 'lit' | 'albedo' | 'normal' | 'wireframe' | 'uv_checker' | 'reflection';
 
 export interface DebugOverlayState {
   open: boolean;

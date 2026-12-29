@@ -23,6 +23,7 @@ const MATERIAL_MODES: Array<{ id: MaterialDebugMode; label: string }> = [
   { id: 'albedo', label: 'Albedo' },
   { id: 'normal', label: 'Normal' },
   { id: 'wireframe', label: 'Wireframe' },
+  { id: 'uv_checker', label: 'UV Checker' },
   { id: 'reflection', label: 'Reflection Probe' },
 ];
 
@@ -148,6 +149,9 @@ export const DebugInspector: React.FC<DebugInspectorProps> = ({
           </span>
           <span>
             <i style={{ background: '#a855f7' }} /> Ceiling/Awning
+          </span>
+          <span>
+            <i style={{ background: '#ec4899' }} /> World/Gate Clamp
           </span>
           <span>
             <i style={{ background: '#22d3ee' }} /> Trigger
