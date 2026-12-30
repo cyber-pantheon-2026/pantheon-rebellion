@@ -237,6 +237,16 @@ export interface StageEngineDebugApi {
   fillUltimate: () => void;
   destroyZone2Generator: () => void;
   getEnemyPositions: () => Array<{ name: string; x: number; z: number; distToFountain: number }>;
+  getTagSwapMetrics: () => {
+    loadedHeroes: HeroId[];
+    activeHero: HeroId;
+    partnerHero: HeroId | null;
+    lastSwapMs: number;
+    historyMs: number[];
+    gpuWarmedUp: boolean;
+    programCount: number;
+    programNames: string[];
+  };
   getSnapshot: () => CombatHudSnapshot;
 }
 
@@ -306,6 +316,7 @@ export class RebellionStageEngine {
   private plazaSceneRoot: THREE.Object3D | null = null;
   private ch1BossArenaRoot: THREE.Object3D | null = null;
   private plazaOnlyExtras = new THREE.Group();
+  private plazaMoodLights: Array<{ light: THREE.PointLight; baseIntensity: number }> = [];
   private readonly renderer: THREE.WebGLRenderer;
   private readonly post: SafePostPipeline;
   private readonly scene: THREE.Scene;
@@ -320,6 +331,14 @@ export class RebellionStageEngine {
   private heroRigs = new Map<HeroId, HeroModelHandle>();
   private activeHero: HeroId;
   private partnerHero: HeroId | null;
+  private gpuWarmedUp = false;
+  private lastTagSwapMs = 0;
+  private tagSwapHistoryMs: number[] = [];
+  private sharedLightningOuterGeo = new THREE.RingGeometry(1.75, 2.35, 32);
+  private sharedLightningStarGeo = new THREE.PlaneGeometry(4.4, 4.4);
+  private sharedLightningCoreGeo = new THREE.CylinderGeometry(0.32, 0.52, 16, 14, 1, true);
+  private sharedLightningGlowGeo = new THREE.CylinderGeometry(0.88, 1.35, 16, 16, 1, true);
+  private warmupLightningGroup: THREE.Group | null = null;
 
   private phase: StagePhase;
   private paused = false;
@@ -535,7 +554,7 @@ export class RebellionStageEngine {
     this.scene.add(this.worldGroup);
     this.scene.add(this.debugViz.root);
 
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.25, 280);
+    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.35, 240);
 
     this.setupLightingAndSky();
     this.buildExtendedThreeZoneWorld();
@@ -552,7 +571,7 @@ export class RebellionStageEngine {
       1.06,
       !softwareGpu && this.quality !== 'low',
     );
-    this.post.setGamma(settings.gamma);
+    this.applySettings(settings);
 
     this.reflectionProbe = createLocalReflectionProbe(
       this.renderer,
@@ -688,18 +707,41 @@ export class RebellionStageEngine {
       phaseText: 'WARMING UP GPU SHADERS',
     });
 
-    // Warm up active GPU shaders + ALL pre-warmed enemy/boss/prop SkinnedMesh & Shadow programs BEFORE fading out LoadingScreen!
+    // Warm up active GPU shaders + ALL party VRM/GLB heroes, weapons, VFX & enemy/boss/prop SkinnedMesh & Shadow programs BEFORE fading out LoadingScreen!
+    // CRITICAL: Aim camera & DirectionalLight shadow frustum DIRECTLY at playerGroup during warmup
+    // (even when opening phase is 'cutscene'!) so EVERY party hero's MToon + Outline + ShadowMap shaders
+    // and Sprite/Lightning VFX are 100% compiled & drawn on-screen BEFORE LoadingScreen fades out!
     this.setPooledEntitiesWarmupVisible(true);
-    if (this.phase === 'cutscene') {
-      this.updateCutsceneCamera(0.001);
-    } else {
-      this.snapCameraBehindPlayer();
+    this.uploadAllWarmupTexturesToGpu();
+    this.snapCameraBehindPlayer();
+    this.sunLight.position.set(
+      this.playerPos.x + this.sunOffset.x,
+      this.sunOffset.y,
+      this.playerPos.z + this.sunOffset.z,
+    );
+    this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
+    this.sunLight.target.updateMatrixWorld(true);
+    this.scene.updateMatrixWorld(true);
+    // Warm up using the EXACT active render pipeline (EffectComposer if post-enabled, or direct canvas if disabled)
+    // so EVERY hero VRM/MToon/Weapon/Boss/VFX shader compiles for the exact runtime RenderTarget!
+    if (!this.post.isEnabled()) {
+      this.renderer.compile(this.scene, this.camera);
     }
     this.renderer.info.reset();
     this.post.render(0.016);
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     if (this.disposed) return;
+    // 2nd GPU warmup frame ensures ShadowMap + Post-Processing + MToon Outline passes are 100% resident!
+    this.post.render(0.016);
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    if (this.disposed) return;
     this.setPooledEntitiesWarmupVisible(false);
+    this.gpuWarmedUp = true;
+    if (this.phase === 'cutscene') {
+      this.updateCutsceneCamera(0.001);
+    } else {
+      this.snapCameraBehindPlayer();
+    }
     this.renderer.info.reset();
     this.post.render(0.016);
     this.lastDrawCalls = this.renderer.info.render.calls;
@@ -934,8 +976,8 @@ export class RebellionStageEngine {
       this.sunLight = new THREE.DirectionalLight(0xffac59, 3.1);
       this.sunLight.position.copy(this.sunOffset);
       configureCrispSunShadow(this.sunLight, 26, 1024);
-      this.sunLight.shadow.bias = -0.00022;
-      this.sunLight.shadow.normalBias = 0.046;
+      this.sunLight.shadow.bias = -0.00035;
+      this.sunLight.shadow.normalBias = 0.055;
       this.sunLight.shadow.radius = 2.0;
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
@@ -1455,14 +1497,18 @@ export class RebellionStageEngine {
         }
       });
 
-      // Add subtle warm golden glow point-lights at Plaza Lanterns & Fountain Crystal for evening mood!
+      // Mount Plaza mood PointLights directly on worldGroup (NEVER inside plazaSceneRoot!)
+      // Keeping PointLight count 100% constant across Zones 1-3 prevents Three.js from recompiling
+      // every hero MToon/Shadow shader when entering Zone 3 or swapping characters!
       const fountainCrystalGlow = new THREE.PointLight(0x5eead4, 2.6, 12);
       fountainCrystalGlow.position.set(0, 4.1, 0);
-      plaza.add(fountainCrystalGlow);
+      this.worldGroup.add(fountainCrystalGlow);
+      this.plazaMoodLights.push({ light: fountainCrystalGlow, baseIntensity: 2.6 });
       for (const [lx, lz] of [[-6.4, 5.8], [6.4, 5.8], [-6.4, -6.2], [6.4, -6.2]]) {
         const lampGlow = new THREE.PointLight(0xffad54, 1.9, 11);
         lampGlow.position.set(lx, 3.6, lz);
-        plaza.add(lampGlow);
+        this.worldGroup.add(lampGlow);
+        this.plazaMoodLights.push({ light: lampGlow, baseIntensity: 1.9 });
       }
 
       this.plazaSceneRoot = plaza;
@@ -1480,7 +1526,7 @@ export class RebellionStageEngine {
         obj.matrixAutoUpdate = false;
       });
 
-      // Mount CH.1 Zone 3 Zero-Clipping Capitol Boss Courtyard (4 meshes, isolated visibility swap when zone === 3!)
+      // Mount CH.1 Zone 3 Zero-Clipping Capitol Boss Courtyard (isolated visibility swap when zone === 3!)
       if (bossGltf) {
         const bossArena = bossGltf.scene;
         bossArena.position.set(0, 0, this.ch1BossCenterZ);
@@ -1489,6 +1535,7 @@ export class RebellionStageEngine {
           if (o instanceof THREE.Mesh) {
             o.receiveShadow = true;
             const isFloor = /Arena_Floor|Floor|Ground/i.test(o.name);
+            const isFloorInlay = /Arena_Floor_2|Arena_Floor_3/i.test(o.name);
             o.castShadow = !isFloor;
             const mats = Array.isArray(o.material) ? o.material : [o.material];
             for (const m of mats) {
@@ -1499,6 +1546,13 @@ export class RebellionStageEngine {
                 pbrLitOnly: true,
                 maxAniso,
               });
+              // Hard depth-bias protection on decorative mosaic/brass inlays above Y=0 cobble floor (0 Z-fighting at any angle!)
+              if (isFloorInlay && m) {
+                m.polygonOffset = true;
+                m.polygonOffsetFactor = -1;
+                m.polygonOffsetUnits = -1;
+                m.needsUpdate = true;
+              }
             }
           }
         });
@@ -1672,10 +1726,13 @@ export class RebellionStageEngine {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     );
     this.dashRingMesh.rotation.x = -Math.PI / 2;
-    this.dashRingMesh.position.y = 0.08;
+    this.dashRingMesh.position.y = 0.11;
     this.dashRingMesh.visible = false;
     this.playerGroup.add(this.dashRingMesh);
 
@@ -1755,10 +1812,14 @@ export class RebellionStageEngine {
           transparent: true,
           opacity: 0.72,
           side: THREE.DoubleSide,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
         }),
       );
       telegraphRing.rotation.x = -Math.PI / 2;
-      telegraphRing.position.y = 0.06;
+      telegraphRing.position.y = 0.11;
       telegraphRing.visible = false;
       root.add(telegraphRing);
 
@@ -1819,6 +1880,68 @@ export class RebellionStageEngine {
     };
   }
 
+  private uploadObjectTexturesToGpu(root: THREE.Object3D): void {
+    const texKeys = [
+      'map',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'emissiveMap',
+      'aoMap',
+      'alphaMap',
+      'shadeMultiplyTexture',
+      'matcapTexture',
+      'rimMultiplyTexture',
+      'outlineWidthMultiplyTexture',
+      'uvAnimationMaskTexture',
+    ];
+    const uploaded = new Set<THREE.Texture>();
+    const uploadTex = (tex: unknown) => {
+      if (tex instanceof THREE.Texture && !uploaded.has(tex)) {
+        uploaded.add(tex);
+        try {
+          this.renderer.initTexture(tex);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        const rec = m as unknown as Record<string, unknown>;
+        for (const k of texKeys) {
+          uploadTex(rec[k]);
+        }
+        const uniforms = (rec.uniforms as Record<string, { value?: unknown }> | undefined);
+        if (uniforms) {
+          for (const u of Object.values(uniforms)) {
+            uploadTex(u?.value);
+          }
+        }
+      }
+    });
+  }
+
+  private uploadAllWarmupTexturesToGpu(): void {
+    for (const rig of this.heroRigs.values()) {
+      this.uploadObjectTexturesToGpu(rig.root);
+    }
+    if (this.vfxTextures) {
+      for (const tex of Object.values(this.vfxTextures)) {
+        if (tex instanceof THREE.Texture) {
+          try {
+            this.renderer.initTexture(tex);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  }
+
   private setPooledEntitiesWarmupVisible(visible: boolean): void {
     const toggleTree = (obj: THREE.Object3D, show: boolean) => {
       obj.visible = show;
@@ -1828,6 +1951,127 @@ export class RebellionStageEngine {
         }
       });
     };
+    // CRITICAL: Keep ALL party hero VRM/GLB rigs visible & frustumCulled=false during Loading GPU Warmup
+    // so every MToon / Outline / SkinnedMesh / Shadow shader + texture is compiled BEFORE Loading ends!
+    for (const [id, rig] of this.heroRigs.entries()) {
+      if (visible) {
+        rig.root.visible = true;
+        rig.root.traverse((ch) => {
+          if (ch instanceof THREE.Mesh) {
+            ch.frustumCulled = false;
+          }
+        });
+        rig.playAnim('Idle', true, 1.0);
+        rig.update(0.016, 0.016, false, 0);
+      } else {
+        rig.root.visible = id === this.activeHero;
+        // Keep hero SkinnedMeshes frustumCulled=false at runtime so animated limbs never pop!
+        rig.root.traverse((ch) => {
+          if (ch instanceof THREE.Mesh) {
+            ch.frustumCulled = false;
+          }
+        });
+      }
+    }
+    this.slashRibbonGroup.visible = visible;
+    this.dashRingMesh.visible = visible;
+    if (visible) {
+      if (!this.warmupLightningGroup) {
+        const g = new THREE.Group();
+        const m1 = new THREE.Mesh(
+          this.sharedLightningOuterGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xa855f7,
+            transparent: true,
+            opacity: 0.01,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        const m2 = new THREE.Mesh(
+          this.sharedLightningStarGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.vfxTextures?.magicCircle ?? null,
+            color: 0xfde047,
+            transparent: true,
+            opacity: 0.01,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        const m3 = new THREE.Mesh(
+          this.sharedLightningCoreGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.01,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        const m4 = new THREE.Mesh(
+          this.sharedLightningGlowGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.01,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        m1.frustumCulled = false;
+        m2.frustumCulled = false;
+        m3.frustumCulled = false;
+        m4.frustumCulled = false;
+        g.add(m1, m2, m3, m4);
+        // Also pre-warm SpriteMaterial (spark + star) used by spawnHitSparks() on Tag Swap!
+        if (this.vfxTextures?.spark) {
+          const sp = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: this.vfxTextures.spark,
+              color: 0xfde047,
+              transparent: true,
+              opacity: 0.01,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          sp.frustumCulled = false;
+          g.add(sp);
+        }
+        if (this.vfxTextures?.star) {
+          const sp2 = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: this.vfxTextures.star,
+              color: 0xfde047,
+              transparent: true,
+              opacity: 0.01,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          sp2.frustumCulled = false;
+          g.add(sp2);
+        }
+        g.position.copy(this.playerPos);
+        this.worldGroup.add(g);
+        this.warmupLightningGroup = g;
+      }
+      this.warmupLightningGroup.position.copy(this.playerPos);
+      this.warmupLightningGroup.visible = true;
+    } else if (this.warmupLightningGroup) {
+      this.warmupLightningGroup.visible = false;
+    }
     for (const slot of this.enemyPool) {
       if (!slot.inUse) toggleTree(slot.root, visible);
     }
@@ -1839,7 +2083,7 @@ export class RebellionStageEngine {
       this.prewarmedGenerator.tetherBeam.visible = visible;
     }
     if (this.ch1BossArenaRoot) {
-      this.ch1BossArenaRoot.visible = visible ? true : this.zone === 3;
+      toggleTree(this.ch1BossArenaRoot, visible ? true : this.zone === 3);
     }
   }
 
@@ -2101,6 +2345,9 @@ export class RebellionStageEngine {
     if (this.plazaSceneRoot) this.plazaSceneRoot.visible = !inBossCourtyard;
     this.plazaOnlyExtras.visible = !inBossCourtyard;
     if (this.ch1BossArenaRoot) this.ch1BossArenaRoot.visible = inBossCourtyard;
+    for (const item of this.plazaMoodLights) {
+      item.light.intensity = inBossCourtyard ? 0 : item.baseIntensity;
+    }
   }
 
   private spawnZone3Boss(): void {
@@ -2485,7 +2732,7 @@ export class RebellionStageEngine {
     group.position.copy(strikePos);
 
     const outerCircle = new THREE.Mesh(
-      new THREE.RingGeometry(1.75, 2.35, 32),
+      this.sharedLightningOuterGeo,
       new THREE.MeshBasicMaterial({
         color: 0xa855f7,
         transparent: true,
@@ -2493,13 +2740,16 @@ export class RebellionStageEngine {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     );
     outerCircle.rotation.x = -Math.PI / 2;
-    outerCircle.position.y = 0.08;
+    outerCircle.position.y = 0.11;
 
     const innerStar = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.4, 4.4),
+      this.sharedLightningStarGeo,
       new THREE.MeshBasicMaterial({
         map: this.vfxTextures?.magicCircle ?? null,
         color: 0xfde047,
@@ -2508,13 +2758,16 @@ export class RebellionStageEngine {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     );
     innerStar.rotation.x = -Math.PI / 2;
-    innerStar.position.y = 0.12;
+    innerStar.position.y = 0.14;
 
     const pillarCore = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.52, 16, 14, 1, true),
+      this.sharedLightningCoreGeo,
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -2527,7 +2780,7 @@ export class RebellionStageEngine {
     pillarCore.position.y = 8;
 
     const pillarGlow = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.88, 1.35, 16, 16, 1, true),
+      this.sharedLightningGlowGeo,
       new THREE.MeshBasicMaterial({
         color: isHeavy ? 0xf472b6 : 0x38bdf8,
         transparent: true,
@@ -2711,13 +2964,21 @@ export class RebellionStageEngine {
 
   private doTagSwap(): void {
     if (!this.partnerHero) return;
+    const t0 = performance.now();
     const prev = this.activeHero;
     this.activeHero = this.partnerHero;
     this.partnerHero = prev;
 
+    // Instant zero-allocation visibility flip + animation pose sync (all party rigs are preloaded & GPU-warmed!)
     for (const [id, rig] of this.heroRigs.entries()) {
       rig.root.visible = id === this.activeHero;
     }
+    const incomingRig = this.heroRigs.get(this.activeHero);
+    if (incomingRig) {
+      incomingRig.playAnim('Idle', true, 1.0);
+      incomingRig.update(0.001, this.elapsed, false, 0);
+    }
+
     rebellionAudio.play('tag');
     if (this.activeHero === 'gemini') {
       this.castGeminiAstralLightning(false);
@@ -2726,6 +2987,10 @@ export class RebellionStageEngine {
       this.applyStrike(4.5, 42, true, 'tag_burst', 26);
     }
     this.pushHud();
+
+    const swapMs = Number((performance.now() - t0).toFixed(2));
+    this.lastTagSwapMs = swapMs;
+    this.tagSwapHistoryMs.push(swapMs);
   }
 
   private triggerRibbonVfx(
@@ -4547,6 +4812,16 @@ export class RebellionStageEngine {
             z: +e.pos.z.toFixed(2),
             distToFountain: +Math.hypot(e.pos.x, e.pos.z).toFixed(2),
           })),
+      getTagSwapMetrics: () => ({
+        loadedHeroes: Array.from(this.heroRigs.keys()),
+        activeHero: this.activeHero,
+        partnerHero: this.partnerHero,
+        lastSwapMs: this.lastTagSwapMs,
+        historyMs: [...this.tagSwapHistoryMs],
+        gpuWarmedUp: this.gpuWarmedUp,
+        programCount: this.renderer.info.programs?.length ?? 0,
+        programNames: (this.renderer.info.programs ?? []).map((p) => `${p.name}|${p.id}`),
+      }),
       getSnapshot: () => this.getSnapshot(),
     };
   }

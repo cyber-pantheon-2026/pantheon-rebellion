@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "project": "pantheon-rebellion",
   "coordinate_system": "glTF / Three.js Y-up (right-handed, meters, +Z forward)",
-  "updated_at": "2026-12-29T12:57:18Z",
+  "updated_at": "2026-12-30T14:37:48Z",
   "blend_coverage": "17/17",
   "assets": {
     "scene.ch1_boss_courtyard": {
@@ -13,7 +13,7 @@
       "filename": "ch1_boss_courtyard.glb",
       "format": "glb",
       "vrm_version": null,
-      "file_size_bytes": 5819356,
+      "file_size_bytes": 5819376,
       "file_size_mb": 5.55,
       "blend_source": "assets/blender/boss_ch1/ch1_boss_courtyard.blend",
       "blend_exists": true,
@@ -33,7 +33,7 @@
       "aabb": {
         "min": [
           -34,
-          -1.2,
+          -1.28,
           -47.85
         ],
         "max": [
@@ -43,7 +43,7 @@
         ],
         "size": [
           68,
-          42.2,
+          42.28,
           81.85
         ]
       },

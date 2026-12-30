@@ -91,18 +91,18 @@ def main():
     f_cob = bm_f.faces.new(ring); f_cob.material_index = 0
     for lp in f_cob.loops:
         lp[uv].uv = (lp.vert.co.x * 0.24, lp.vert.co.y * 0.24)
-    # Central marble mandala inlay (slightly lifted 0.02m, zero Z-fighting!)
+    # Central marble mandala inlay (lifted 0.040m above cobble to guarantee ZERO Z-fighting at all distances!)
     R_in = 11.4
-    ring_m = [bm_f.verts.new((math.cos(2 * math.pi * i / segs) * R_in, math.sin(2 * math.pi * i / segs) * R_in, 0.022)) for i in range(segs)]
+    ring_m = [bm_f.verts.new((math.cos(2 * math.pi * i / segs) * R_in, math.sin(2 * math.pi * i / segs) * R_in, 0.040)) for i in range(segs)]
     f_mos = bm_f.faces.new(ring_m); f_mos.material_index = 1
     for lp in f_mos.loops:
         lp[uv].uv = (lp.vert.co.x / (2 * R_in) + 0.5, lp.vert.co.y / (2 * R_in) + 0.5)
-    # Raised golden inlay boundary rings
+    # Raised golden inlay boundary rings framing both the mosaic (R=11.4) and arena ring (R=19.6)
     for rr, rw in ((11.4, 0.28), (19.6, 0.36)):
-        base.add_lathe(bm_f, [(rr - rw, 0.0), (rr - rw * 0.5, 0.045), (rr + rw * 0.5, 0.045), (rr + rw, 0.0)],
-                       segs=64, center=(0, 0, 0.015), mat_idx=2)
-    # Thick solid floor slab skirt underneath so even lowest camera angles never see empty void!
-    base.add_cyl(bm_f, (0, 0, -0.60), R_out, R_out, 1.20, segs=48, mat_idx=3)
+        base.add_lathe(bm_f, [(rr - rw, 0.0), (rr - rw * 0.5, 0.055), (rr + rw * 0.5, 0.055), (rr + rw, 0.0)],
+                       segs=64, center=(0, 0, 0.025), mat_idx=2)
+    # Thick solid floor slab skirt sunk strictly BELOW cobble (top at Z=-0.08m, ZERO coplanar overlap with Z=0.0!)
+    base.add_cyl(bm_f, (0, 0, -0.68), R_out, R_out, 1.20, segs=48, mat_idx=3)
     base.finish_bm("Arena_Floor", bm_f, [M["cobble"], M["mosaic"], M["gold"], M["stone"]], col, auto_uv=False, smooth=False)
 
     # 2. 360° Enclosed Marble Colonnade + Outer Solid Ashlar Perimeter Wall (ZERO clipping/holes!)

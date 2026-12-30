@@ -416,10 +416,9 @@ export function buildGateGeneratorVisual(
     holder.add(cap);
   }
 
-  const beaconLight = new THREE.PointLight(0xf43f5e, 3.2, 9);
-  beaconLight.position.set(0, 1.4, 0);
-  holder.add(beaconLight);
-
+  // NOTE: Do NOT attach a dynamic PointLight inside toggleable props (prewarmedGenerator)!
+  // Toggling any PointLight's parent visibility mutates Three.js NUM_POINT_LIGHTS and forces
+  // a full-scene synchronous WebGL shader recompile on warmup end, generator destroy & hero tag-swap!
   return holder;
 }
 
