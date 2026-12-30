@@ -140,6 +140,7 @@ export interface CombatHudSnapshot {
   ultimateCharge: number;
   maxUltimateCharge: number;
   enemiesLeft: number;
+  lockedEnemyName?: string | null;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;

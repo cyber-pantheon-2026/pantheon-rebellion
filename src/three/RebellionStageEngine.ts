@@ -97,6 +97,7 @@ interface BoxCollider {
   maxZ: number;
   minY: number;
   maxY: number;
+  rotY?: number;
   kind: 'wall' | 'platform' | 'ceiling';
 }
 
@@ -355,8 +356,10 @@ export class RebellionStageEngine {
   private realFpsFrames = 0;
   private lastWallNow = performance.now();
 
-  // Reusable scratch vector (zero per-frame GC churn!)
+  // Reusable scratch vectors (zero per-frame GC churn!)
   private readonly _tmpCamDesired = new THREE.Vector3();
+  private readonly _camLookTarget = new THREE.Vector3(0, 1.25, 18.5);
+  private readonly _tmpCamLookDesired = new THREE.Vector3();
 
   // Player physics & Genshin-style camera-relative movement (South Welcome Street z = +18.5)
   private playerPos = new THREE.Vector3(0, 0, 18.5);
@@ -365,6 +368,9 @@ export class RebellionStageEngine {
   private camYaw = 0;
   private camPitch = 0.28;
   private camDist = 6.2;
+  private currentCamArmDist = 6.2;
+  private lockedEnemy: EnemyUnit | null = null;
+  private lockOnReticleGroup!: THREE.Group;
   private shakeTimer = 0;
   private hitstopTimer = 0;
 
@@ -378,6 +384,7 @@ export class RebellionStageEngine {
   private comboStep = 0;
   private comboWindow = 0;
   private atkCd = 0;
+  private atkMoveLockTimer = 0;
   private atkAnimTimer = 0;
   private atkAnimDur = 0.28;
   private dashTimer = 0;
@@ -1016,14 +1023,15 @@ export class RebellionStageEngine {
 
     // 2. Tight 3D Box Colliders: Red = Solid Walls/Buildings/WingWalls/Real Arch Piers, Orange = Jumpable Platforms/Sidewalks, Purple = Overhead Ceilings/Awnings!
     this.boxColliders.push(
-      // --- EXACT BUILDING FACADES (12 Buildings, 0.15m eave inset = ZERO Sidewalk Eating!) ---
+      // --- EXACT BUILDING FACADES (12 Buildings, Local OBB with rotY for angled buildings — ZERO Plaza Overhang!) ---
       ...plazaCollidersData.buildings.map((b) => ({
-        minX: b.minX + 0.15,
-        maxX: b.maxX - 0.15,
-        minZ: b.minZ + 0.15,
-        maxZ: b.maxZ - 0.15,
+        minX: b.minX,
+        maxX: b.maxX,
+        minZ: b.minZ,
+        maxZ: b.maxZ,
         minY: 0,
         maxY: Math.min(6.2, b.maxY),
+        rotY: b.rotY ?? 0,
         kind: 'wall' as const,
       })),
       // --- REAL ZONE 2 TRIUMPHAL ARCH STONE PIERS (Exact coords: x=±7.2, z=-31 & -49, 1.85m square — ZERO phantom cylinders!) ---
@@ -1596,6 +1604,35 @@ export class RebellionStageEngine {
     this.dashRingMesh.position.y = 0.08;
     this.dashRingMesh.visible = false;
     this.playerGroup.add(this.dashRingMesh);
+
+    // 3D Lock-On Target Reticle Ring (orbits locked enemy when TAB lock-on is active)
+    this.lockOnReticleGroup = new THREE.Group();
+    const lockOuter = new THREE.Mesh(
+      new THREE.RingGeometry(0.52, 0.64, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+      }),
+    );
+    const lockInner = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.3, 4),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+      }),
+    );
+    this.lockOnReticleGroup.add(lockOuter, lockInner);
+    this.lockOnReticleGroup.visible = false;
+    this.lockOnReticleGroup.renderOrder = 30;
+    this.worldGroup.add(this.lockOnReticleGroup);
   }
 
   /**
@@ -2172,9 +2209,10 @@ export class RebellionStageEngine {
   private doUltimateSkill(): void {
     if (this.ultimateCharge < this.maxUltimateCharge || this.atkCd > 0.15) return;
     this.ultimateCharge = 0;
-    this.atkCd = 0.55;
-    this.atkAnimDur = 0.52;
-    this.atkAnimTimer = 0.52;
+    this.atkCd = 0.62;
+    this.atkMoveLockTimer = 0.52;
+    this.atkAnimDur = 1.45;
+    this.atkAnimTimer = 1.45;
     this.hitstopTimer = 0.085;
     this.shakeTimer = 0.34;
     rebellionAudio.play('ultimate');
@@ -2480,14 +2518,26 @@ export class RebellionStageEngine {
       return;
     }
     if (this.atkCd > 0) return;
+    // Auto-face locked enemy when attacking!
+    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+      this.playerYaw = Math.atan2(
+        this.lockedEnemy.pos.x - this.playerPos.x,
+        this.lockedEnemy.pos.z - this.playerPos.z,
+      );
+    }
     this.comboStep = this.comboWindow > 0 ? (this.comboStep % 3) + 1 : 1;
-    this.comboWindow = 0.78;
-    this.atkCd = this.comboStep === 3 ? 0.34 : 0.2;
-    this.atkAnimDur = this.comboStep === 3 ? 0.36 : 0.25;
+    this.comboWindow = 1.18;
+    this.atkCd = this.comboStep === 3 ? 0.5 : 0.3;
+    this.atkMoveLockTimer = this.comboStep === 3 ? 0.42 : 0.24;
+    // Match Mixamo clip swing + follow-through durations (1.50s / 1.56s / 2.30s at ~1.55x speed)
+    // so Attack_Combo_1 / 2 / 3 NEVER get cut off mid-swing!
+    this.atkAnimDur = this.comboStep === 3 ? 1.24 : this.comboStep === 2 ? 0.92 : 0.88;
     this.atkAnimTimer = this.atkAnimDur;
 
     // Gemini Astral Mage Path: NEVER swings a sword!
     if (this.activeHero === 'gemini') {
+      this.atkAnimDur = this.comboStep === 3 ? 1.18 : 0.92;
+      this.atkAnimTimer = this.atkAnimDur;
       if (this.comboStep === 3) {
         this.castGeminiAstralLightning(false);
       } else {
@@ -2505,7 +2555,7 @@ export class RebellionStageEngine {
           : 'Attack_Combo_3';
     this.heroRigs
       .get(this.activeHero)
-      ?.playAnim(anim, false, this.comboStep === 3 ? 1.2 : 1.38);
+      ?.playAnim(anim, false, this.comboStep === 3 ? 1.48 : 1.58);
     rebellionAudio.play(
       this.comboStep === 3 ? 'slash3' : this.comboStep === 2 ? 'slash2' : 'slash1',
     );
@@ -2543,8 +2593,15 @@ export class RebellionStageEngine {
       return;
     }
     if (this.atkCd > 0) return;
-    this.atkCd = 0.38;
-    this.atkAnimDur = 0.36;
+    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+      this.playerYaw = Math.atan2(
+        this.lockedEnemy.pos.x - this.playerPos.x,
+        this.lockedEnemy.pos.z - this.playerPos.z,
+      );
+    }
+    this.atkCd = 0.52;
+    this.atkMoveLockTimer = 0.42;
+    this.atkAnimDur = 1.24;
     this.atkAnimTimer = this.atkAnimDur;
     this.comboStep = 0;
 
@@ -2553,7 +2610,7 @@ export class RebellionStageEngine {
       return;
     }
 
-    this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.15);
+    this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.45);
     rebellionAudio.play('heavy');
     this.triggerRibbonVfx(0xf43f5e, 1.45, 0.32, true);
     this.applyStrike(4.0, HEROES[this.activeHero].atk + 26, true, 'heavy', 24);
@@ -3286,6 +3343,48 @@ export class RebellionStageEngine {
           if (isPlayer && pos.y >= b.maxY - stepAllow) continue;
         }
 
+        const rotY = b.rotY ?? 0;
+        if (Math.abs(rotY) > 1e-4) {
+          // Exact 2D OBB (Oriented Bounding Box) resolution in building local space!
+          const bCx = (b.minX + b.maxX) * 0.5;
+          const bCz = (b.minZ + b.maxZ) * 0.5;
+          const hx = (b.maxX - b.minX) * 0.5;
+          const hz = (b.maxZ - b.minZ) * 0.5;
+          const cos = Math.cos(rotY);
+          const sin = Math.sin(rotY);
+          const relX = pos.x - bCx;
+          const relZ = pos.z - bCz;
+          const lx = relX * cos - relZ * sin;
+          const lz = relX * sin + relZ * cos;
+          const clx = THREE.MathUtils.clamp(lx, -hx, hx);
+          const clz = THREE.MathUtils.clamp(lz, -hz, hz);
+          const dlx = lx - clx;
+          const dlz = lz - clz;
+          const dSq = dlx * dlx + dlz * dlz;
+          if (dSq < radius * radius) {
+            let outLx = lx;
+            let outLz = lz;
+            if (dSq < 1e-6) {
+              const dl = Math.abs(lx + hx);
+              const dr = Math.abs(hx - lx);
+              const dt = Math.abs(lz + hz);
+              const db = Math.abs(hz - lz);
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) outLx = -hx - radius;
+              else if (m === dr) outLx = hx + radius;
+              else if (m === dt) outLz = -hz - radius;
+              else outLz = hz + radius;
+            } else {
+              const d = Math.sqrt(dSq);
+              outLx = clx + (dlx / d) * radius;
+              outLz = clz + (dlz / d) * radius;
+            }
+            pos.x = bCx + outLx * cos + outLz * sin;
+            pos.z = bCz - outLx * sin + outLz * cos;
+          }
+          continue;
+        }
+
         const cx = THREE.MathUtils.clamp(pos.x, b.minX, b.maxX);
         const cz = THREE.MathUtils.clamp(pos.z, b.minZ, b.maxZ);
         const dx = pos.x - cx;
@@ -3319,13 +3418,119 @@ export class RebellionStageEngine {
     this.resolveActorCollisions(this.playerPos, 0.55, true, true);
   }
 
+  private toggleLockOn(): void {
+    const candidates = this.enemies
+      .filter((e) => e.zone === this.zone && e.hp > 0)
+      .sort((a, b) => a.pos.distanceToSquared(this.playerPos) - b.pos.distanceToSquared(this.playerPos));
+    if (candidates.length === 0) {
+      this.clearLockOn();
+      return;
+    }
+    if (!this.lockedEnemy || !candidates.includes(this.lockedEnemy)) {
+      this.lockedEnemy = candidates[0];
+    } else if (candidates.length > 1) {
+      const idx = candidates.indexOf(this.lockedEnemy);
+      this.lockedEnemy = candidates[(idx + 1) % candidates.length];
+    } else {
+      // Only 1 enemy (e.g. Boss) — pressing TAB toggles lock cleanly off
+      this.lockedEnemy = null;
+    }
+    rebellionAudio.play('click');
+    this.pushHud();
+  }
+
+  private clearLockOn(): void {
+    if (!this.lockedEnemy) return;
+    this.lockedEnemy = null;
+    this.lockOnReticleGroup.visible = false;
+    rebellionAudio.play('click');
+    this.pushHud();
+  }
+
+  /**
+   * Spring-Arm Camera Wall-Clip Prevention:
+   * Traces from player pivot to desired camera position against circular boss/atrium walls,
+   * world perimeter clamps, and rotated building OBBs so camera NEVER clips outside walls!
+   */
+  private computeSafeCameraArmDist(
+    pivotX: number,
+    pivotY: number,
+    pivotZ: number,
+    dirX: number,
+    dirY: number,
+    dirZ: number,
+    desiredDist: number,
+  ): number {
+    const margin = 0.72;
+    const minDist = 1.85;
+    const steps = 18;
+    let safeDist = desiredDist;
+
+    for (let i = 1; i <= steps; i++) {
+      const d = (desiredDist * i) / steps;
+      const px = pivotX + dirX * d;
+      const py = pivotY + dirY * d;
+      const pz = pivotZ + dirZ * d;
+      let blocked = false;
+
+      if (this.isGoogleHqStage) {
+        if (Math.hypot(px, pz) > ch2GoogleHqColliders.playable_radius - margin) blocked = true;
+      } else if (this.zone === 3 || pz <= -55.0) {
+        const dx = px;
+        const dz = pz - this.ch1BossCenterZ;
+        if (Math.hypot(dx, dz) > bossCh1Colliders.playable_radius - margin) blocked = true;
+      } else {
+        // Plaza / Boulevard world bounds
+        if (pz > 24.5 - margin) blocked = true;
+        else if (pz > -15.0 && Math.abs(px) > 14.5 - margin) blocked = true;
+        else if (pz <= -15.0 && pz > -54.5 && Math.abs(px) > 11.7 - margin) blocked = true;
+
+        // Solid building OBBs / walls
+        if (!blocked) {
+          for (const b of this.boxColliders) {
+            if (b.kind !== 'wall') continue;
+            if (py > b.maxY + 0.3 || py < b.minY) continue;
+            const rotY = b.rotY ?? 0;
+            const bCx = (b.minX + b.maxX) * 0.5;
+            const bCz = (b.minZ + b.maxZ) * 0.5;
+            const hx = (b.maxX - b.minX) * 0.5 + 0.42;
+            const hz = (b.maxZ - b.minZ) * 0.5 + 0.42;
+            if (Math.abs(rotY) > 1e-4) {
+              const cos = Math.cos(rotY);
+              const sin = Math.sin(rotY);
+              const rx = px - bCx;
+              const rz = pz - bCz;
+              const lx = rx * cos - rz * sin;
+              const lz = rx * sin + rz * cos;
+              if (Math.abs(lx) < hx && Math.abs(lz) < hz) {
+                blocked = true;
+                break;
+              }
+            } else if (Math.abs(px - bCx) < hx && Math.abs(pz - bCz) < hz) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (blocked) {
+        safeDist = Math.max(minDist, ((i - 1) / steps) * desiredDist);
+        break;
+      }
+    }
+    return safeDist;
+  }
+
   private snapCameraBehindPlayer(): void {
+    this.currentCamArmDist = this.camDist;
+    this._camLookTarget.set(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
     this.camera.position.set(
       this.playerPos.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * this.camDist,
       this.playerPos.y + 1.45 + Math.sin(this.camPitch) * this.camDist,
       this.playerPos.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * this.camDist,
     );
-    this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
+    this.camera.lookAt(this._camLookTarget);
   }
 
   // ==================== MAIN LOOP ====================
@@ -3559,12 +3764,24 @@ export class RebellionStageEngine {
 
   private updateGameplay(dt: number): void {
     this.atkCd = Math.max(0, this.atkCd - dt);
+    this.atkMoveLockTimer = Math.max(0, this.atkMoveLockTimer - dt);
     this.comboWindow = Math.max(0, this.comboWindow - dt);
     this.atkAnimTimer = Math.max(0, this.atkAnimTimer - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.dashTimer = Math.max(0, this.dashTimer - dt);
     this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     this.energy = Math.min(this.maxEnergy, this.energy + 16 * dt);
+
+    // Auto-clear Lock-On if target was defeated or left the active zone
+    if (
+      this.lockedEnemy &&
+      (this.lockedEnemy.hp <= 0 ||
+        this.lockedEnemy.zone !== this.zone ||
+        !this.enemies.includes(this.lockedEnemy))
+    ) {
+      this.lockedEnemy = null;
+      this.lockOnReticleGroup.visible = false;
+    }
 
     if (this.slashRibbonTimer > 0) {
       this.slashRibbonTimer -= dt;
@@ -3596,7 +3813,9 @@ export class RebellionStageEngine {
 
     if (this.dashTimer > 0) {
       this.movePlayerWithCollision(this.dashDir.clone().multiplyScalar(17.5 * dt));
-    } else if (hasMoveInput && this.atkAnimTimer <= 0.06) {
+    } else if (hasMoveInput && this.atkMoveLockTimer <= 0) {
+      // Allow crisp movement-cancel out of late recovery frames while letting standing attacks play full swing!
+      if (this.atkAnimTimer > 0) this.atkAnimTimer = 0;
       const spd = HEROES[this.activeHero].speed;
       this.movePlayerWithCollision(moveInput.clone().multiplyScalar(spd * dt));
       const targetYaw = Math.atan2(moveInput.x, moveInput.z);
@@ -3675,19 +3894,73 @@ export class RebellionStageEngine {
 
     this.updateEnemies(dt);
 
-    const horizDist = Math.cos(this.camPitch) * this.camDist;
-    const vertDist = Math.sin(this.camPitch) * this.camDist;
+    // TAB Lock-On: Smooth Lerp Camera Tracking + 3D Spinning Reticle!
+    if (this.lockedEnemy) {
+      const dx = this.playerPos.x - this.lockedEnemy.pos.x;
+      const dz = this.playerPos.z - this.lockedEnemy.pos.z;
+      if (dx * dx + dz * dz > 0.04) {
+        const desiredYaw = Math.atan2(dx, dz);
+        this.camYaw = lerpAngle(this.camYaw, desiredYaw, Math.min(1, dt * 6.8));
+      }
+      this.lockOnReticleGroup.visible = true;
+      this.lockOnReticleGroup.position.set(
+        this.lockedEnemy.pos.x,
+        this.lockedEnemy.pos.y + (this.lockedEnemy.isBoss ? 1.85 : 1.25),
+        this.lockedEnemy.pos.z,
+      );
+      this.lockOnReticleGroup.lookAt(this.camera.position);
+      this.lockOnReticleGroup.children[1].rotation.z = this.elapsed * 3.8;
+    } else {
+      this.lockOnReticleGroup.visible = false;
+    }
+
+    const pivotX = this.playerPos.x;
+    const pivotY = this.playerPos.y + 1.45;
+    const pivotZ = this.playerPos.z;
+    const dirX = Math.sin(this.camYaw) * Math.cos(this.camPitch);
+    const dirY = Math.sin(this.camPitch);
+    const dirZ = Math.cos(this.camYaw) * Math.cos(this.camPitch);
+
+    // Spring-Arm Wall-Clip Prevention (fast pull-in, smooth release!)
+    const safeArmDist = this.computeSafeCameraArmDist(
+      pivotX,
+      pivotY,
+      pivotZ,
+      dirX,
+      dirY,
+      dirZ,
+      this.camDist,
+    );
+    const armRate = safeArmDist < this.currentCamArmDist ? 24 : 7.5;
+    this.currentCamArmDist = THREE.MathUtils.lerp(
+      this.currentCamArmDist,
+      safeArmDist,
+      Math.min(1, dt * armRate),
+    );
+
     this._tmpCamDesired.set(
-      this.playerPos.x + Math.sin(this.camYaw) * horizDist,
-      this.playerPos.y + 1.45 + vertDist,
-      this.playerPos.z + Math.cos(this.camYaw) * horizDist,
+      pivotX + dirX * this.currentCamArmDist,
+      Math.max(0.85, pivotY + dirY * this.currentCamArmDist),
+      pivotZ + dirZ * this.currentCamArmDist,
     );
     if (this.shakeTimer > 0) {
       this._tmpCamDesired.x += (Math.random() - 0.5) * 0.22;
       this._tmpCamDesired.y += (Math.random() - 0.5) * 0.16;
     }
-    this.camera.position.lerp(this._tmpCamDesired, Math.min(1, dt * 11));
-    this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
+    this.camera.position.lerp(this._tmpCamDesired, Math.min(1, dt * 13));
+
+    // Smooth look-at blending toward locked target when TAB Lock-On is active
+    if (this.lockedEnemy) {
+      this._tmpCamLookDesired.set(
+        THREE.MathUtils.lerp(this.playerPos.x, this.lockedEnemy.pos.x, 0.36),
+        THREE.MathUtils.lerp(this.playerPos.y + 1.25, this.lockedEnemy.pos.y + 1.35, 0.36),
+        THREE.MathUtils.lerp(this.playerPos.z, this.lockedEnemy.pos.z, 0.36),
+      );
+    } else {
+      this._tmpCamLookDesired.set(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
+    }
+    this._camLookTarget.lerp(this._tmpCamLookDesired, Math.min(1, dt * 9.5));
+    this.camera.lookAt(this._camLookTarget);
   }
 
   private updateGeminiMageVfx(dt: number): void {
@@ -4009,6 +4282,7 @@ export class RebellionStageEngine {
       ultimateCharge: Math.round(this.ultimateCharge),
       maxUltimateCharge: this.maxUltimateCharge,
       enemiesLeft: zoneEnemies.length,
+      lockedEnemyName: this.lockedEnemy ? this.lockedEnemy.name : null,
       bossName: activeBoss ? activeBoss.name : null,
       bossHp: activeBoss ? Math.max(0, Math.ceil(activeBoss.hp)) : 0,
       bossMaxHp: activeBoss ? activeBoss.maxHp : 0,
@@ -4218,6 +4492,11 @@ export class RebellionStageEngine {
         this.callbacks.onCloseMap?.();
         return;
       }
+      // Two-stage ESC: if locked onto a target -> ONLY unlock target; if unlocked -> open System Pause Menu!
+      if (this.lockedEnemy) {
+        this.clearLockOn();
+        return;
+      }
       this.togglePause();
       return;
     }
@@ -4235,7 +4514,10 @@ export class RebellionStageEngine {
       this.doJumpOnly();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.doDashCancel();
-    } else if (e.code === 'Tab' || e.code === 'KeyC') {
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      this.toggleLockOn();
+    } else if (e.code === 'KeyC') {
       e.preventDefault();
       this.doTagSwap();
     }

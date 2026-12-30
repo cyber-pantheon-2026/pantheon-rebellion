@@ -110,6 +110,7 @@ export interface SceneBoundaryBox {
   maxZ: number;
   minY?: number;
   maxY?: number;
+  rotY?: number;
   kind: 'wall' | 'platform' | 'ceiling' | 'boundary';
 }
 

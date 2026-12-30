@@ -3,111 +3,123 @@
   "buildings": [
     {
       "name": "Building_SW_Gate",
-      "minX": -16.62,
-      "maxX": -8.98,
+      "minX": -15.65,
+      "maxX": -9.95,
       "minY": 0.0,
       "maxY": 11.824,
-      "minZ": 14.58,
-      "maxZ": 24.42
+      "minZ": 15.55,
+      "maxZ": 23.45,
+      "rotY": 0.0
     },
     {
       "name": "Building_SE_Gate",
-      "minX": 8.98,
-      "maxX": 16.62,
+      "minX": 9.95,
+      "maxX": 15.65,
       "minY": 0.0,
       "maxY": 12.024,
-      "minZ": 14.58,
-      "maxZ": 24.42
+      "minZ": 15.55,
+      "maxZ": 23.45,
+      "rotY": 0.0
     },
     {
       "name": "Building_W1",
-      "minX": -19.12,
-      "maxX": -10.45,
+      "minX": -18.15,
+      "maxX": -11.85,
       "minY": 0.0,
       "maxY": 12.748,
-      "minZ": -0.62,
-      "maxZ": 9.62
+      "minZ": 0.35,
+      "maxZ": 8.65,
+      "rotY": 0.0
     },
     {
       "name": "Building_W2",
-      "minX": -19.334,
-      "maxX": -8.974,
+      "minX": -18.25,
+      "maxX": -10.55,
       "minY": 0.0,
       "maxY": 14.832,
-      "minZ": -12.287,
-      "maxZ": -0.76
+      "minZ": -9.45,
+      "maxZ": -3.35,
+      "rotY": 1.361357
     },
     {
       "name": "Building_E1",
-      "minX": 10.45,
-      "maxX": 19.12,
+      "minX": 11.85,
+      "maxX": 18.15,
       "minY": 0.0,
       "maxY": 13.148,
-      "minZ": -0.72,
-      "maxZ": 9.72
+      "minZ": 0.25,
+      "maxZ": 8.75,
+      "rotY": 0.0
     },
     {
       "name": "Building_E2",
-      "minX": 9.045,
-      "maxX": 19.406,
+      "minX": 10.55,
+      "maxX": 18.25,
       "minY": 0.0,
       "maxY": 14.384,
-      "minZ": -11.95,
-      "maxZ": -0.424
+      "minZ": -9.45,
+      "maxZ": -3.35,
+      "rotY": -1.361357
     },
     {
       "name": "Building_NW",
-      "minX": -16.9,
-      "maxX": -5.367,
+      "minX": -14.95,
+      "maxX": -7.45,
       "minY": 0.0,
       "maxY": 14.732,
-      "minZ": -20.987,
-      "maxZ": -10.204
+      "minZ": -18.75,
+      "maxZ": -12.85,
+      "rotY": 0.314159
     },
     {
       "name": "Building_NE",
-      "minX": 5.367,
-      "maxX": 16.9,
+      "minX": 7.45,
+      "maxX": 14.95,
       "minY": 0.0,
       "maxY": 14.332,
-      "minZ": -20.987,
-      "maxZ": -10.204
+      "minZ": -18.75,
+      "maxZ": -12.85,
+      "rotY": -0.314159
     },
     {
       "name": "Building_BV_W1",
-      "minX": -19.62,
-      "maxX": -11.55,
+      "minX": -18.65,
+      "maxX": -12.95,
       "minY": 0.0,
       "maxY": 13.024,
-      "minZ": -33.42,
-      "maxZ": -22.58
+      "minZ": -32.45,
+      "maxZ": -23.55,
+      "rotY": 0.0
     },
     {
       "name": "Building_BV_E1",
-      "minX": 11.55,
-      "maxX": 19.62,
+      "minX": 12.95,
+      "maxX": 18.65,
       "minY": 0.0,
       "maxY": 13.224,
-      "minZ": -33.42,
-      "maxZ": -22.58
+      "minZ": -32.45,
+      "maxZ": -23.55,
+      "rotY": 0.0
     },
     {
       "name": "Building_BV_W2",
-      "minX": -19.62,
-      "maxX": -11.55,
+      "minX": -18.65,
+      "maxX": -12.95,
       "minY": 0.0,
       "maxY": 14.832,
-      "minZ": -47.78,
-      "maxZ": -36.48
+      "minZ": -46.55,
+      "maxZ": -37.45,
+      "rotY": 0.0
     },
     {
       "name": "Building_BV_E2",
-      "minX": 11.55,
-      "maxX": 19.62,
+      "minX": 12.95,
+      "maxX": 18.65,
       "minY": 0.0,
       "maxY": 14.384,
-      "minZ": -47.52,
-      "maxZ": -36.22
+      "minZ": -46.55,
+      "maxZ": -37.45,
+      "rotY": 0.0
     }
   ],
   "gate_wing_walls": [

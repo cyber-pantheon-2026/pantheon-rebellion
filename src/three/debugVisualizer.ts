@@ -17,6 +17,7 @@ export interface DebugBoxCollider {
   minY?: number;
   maxY?: number;
   h?: number;
+  rotY?: number;
   kind?: 'wall' | 'platform' | 'ceiling' | 'boundary';
 }
 
@@ -214,8 +215,10 @@ export class UnityDebugVisualizer {
               : this.wallWireMat;
       const fill = new THREE.Mesh(geo, fillMat);
       fill.position.set((b.minX + b.maxX) * 0.5, minY + h * 0.5, (b.minZ + b.maxZ) * 0.5);
+      fill.rotation.y = b.rotY ?? 0;
       const wire = new THREE.Mesh(geo.clone(), wireMat);
       wire.position.copy(fill.position);
+      wire.rotation.y = b.rotY ?? 0;
       this.staticGroup.add(fill, wire);
     }
   }

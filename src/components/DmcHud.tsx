@@ -458,11 +458,20 @@ export const DmcHud: React.FC<DmcHudProps> = ({
             >
               <img className="dmc-portrait-avatar" src={partnerHero.avatarUrl} alt="" />
               <img className="dmc-portrait-frame" src="./assets/ui/hud_portrait_frame.png" alt="" />
-              <span className="dmc-portrait-tag">TAB</span>
+              <span className="dmc-portrait-tag">C</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* LOCK-ON INDICATOR PILL (TAB Lock / ESC Unlock) */}
+      {hud.lockedEnemyName && hud.phase === 'playing' && !hud.paused && (
+        <div className="dmc-lockon-pill" data-testid="hud-lockon-pill">
+          <span className="dmc-lockon-dot" />
+          <strong>LOCKED: {hud.lockedEnemyName}</strong>
+          <span className="dmc-lockon-hint">ESC Unlock · TAB Switch</span>
+        </div>
+      )}
 
       {/* DMC5-STYLE ESC PAUSE OVERLAY */}
       {hud.paused && hud.phase === 'playing' && (

@@ -7,12 +7,13 @@ function mapPlazaColliders(): { boxes: SceneBoundaryBox[]; circles: SceneBoundar
   const boxes: SceneBoundaryBox[] = [
     ...plazaColliders.buildings.map((b, idx) => ({
       id: b.name || `plaza_bldg_${idx}`,
-      minX: b.minX + 0.15,
-      maxX: b.maxX - 0.15,
-      minZ: b.minZ + 0.15,
-      maxZ: b.maxZ - 0.15,
+      minX: b.minX,
+      maxX: b.maxX,
+      minZ: b.minZ,
+      maxZ: b.maxZ,
       minY: 0,
       maxY: Math.min(6.2, b.maxY),
+      rotY: b.rotY ?? 0,
       kind: 'wall' as const,
     })),
     { id: 'arch_pier_nw', minX: -8.14, maxX: -6.26, minZ: -31.94, maxZ: -30.06, minY: 0, maxY: 6.6, kind: 'wall' },

@@ -62,6 +62,28 @@ export const App: React.FC = () => {
     () => loadSaveStore().slots[loadSaveStore().activeSlot].difficulty,
   );
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
+  const [isDesktopPc, setIsDesktopPc] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 768px) and (pointer: fine)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 768px) and (pointer: fine)');
+    const sync = () => {
+      setIsDesktopPc(mq.matches);
+      if (!mq.matches && modeRef.current === 'editor') {
+        setMode('title');
+      }
+    };
+    sync();
+    mq.addEventListener?.('change', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      mq.removeEventListener?.('change', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
 
   const [activeStageId, setActiveStageId] = useState<StageId>('plaza');
   const [selectedStageId, setSelectedStageId] = useState<StageId>('google_hq');
@@ -384,21 +406,22 @@ export const App: React.FC = () => {
     if (mode !== 'title' || optionsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (titleSubView === 'root') {
+        const navCount = isDesktopPc ? 3 : 2;
         if (e.code === 'ArrowUp' || e.code === 'KeyW') {
           e.preventDefault();
           rebellionAudio.play('click');
-          setTitleFocusIdx((i) => (i + 2) % 3);
+          setTitleFocusIdx((i) => (i + navCount - 1) % navCount);
         } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
           e.preventDefault();
           rebellionAudio.play('click');
-          setTitleFocusIdx((i) => (i + 1) % 3);
+          setTitleFocusIdx((i) => (i + 1) % navCount);
         } else if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           if (titleFocusIdx === 0) {
             rebellionAudio.ensureAmbientBgm();
             rebellionAudio.play('slash1');
             setTitleSubView('start');
-          } else if (titleFocusIdx === 1) {
+          } else if (isDesktopPc && titleFocusIdx === 1) {
             rebellionAudio.play('click');
             setMode('editor');
           } else {
@@ -434,7 +457,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handlePlaySlot, mode, optionsOpen, selectedDifficulty, slotFocusIdx, titleFocusIdx, titleSubView]);
+  }, [handlePlaySlot, isDesktopPc, mode, optionsOpen, selectedDifficulty, slotFocusIdx, titleFocusIdx, titleSubView]);
 
   // Expose debug API for Playwright automated QA
   useEffect(() => {
@@ -510,31 +533,33 @@ export const App: React.FC = () => {
                   </span>
                   <span>{pickText(UI_TEXT.titleStartGame, locale)}</span>
                 </button>
+                {isDesktopPc && (
+                  <button
+                    type="button"
+                    className={`dmc-nav-item title-editor-only-pc ${titleFocusIdx === 1 ? 'kbd-focus' : ''}`}
+                    onMouseEnter={() => setTitleFocusIdx(1)}
+                    onClick={() => {
+                      rebellionAudio.play('click');
+                      setMode('editor');
+                    }}
+                    data-testid="title-editor-btn"
+                  >
+                    <span className="dmc-nav-chevron" aria-hidden="true">
+                      {titleFocusIdx === 1 ? '▶' : ''}
+                    </span>
+                    <span>
+                      {locale === 'zh-TW'
+                        ? '⚙ 3D 場景編輯器 · SCENE EDITOR'
+                        : locale === 'ja'
+                          ? '⚙ 3D シーンエディタ · SCENE EDITOR'
+                          : '⚙ 3D SCENE EDITOR'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`dmc-nav-item ${titleFocusIdx === 1 ? 'kbd-focus' : ''}`}
-                  onMouseEnter={() => setTitleFocusIdx(1)}
-                  onClick={() => {
-                    rebellionAudio.play('click');
-                    setMode('editor');
-                  }}
-                  data-testid="title-editor-btn"
-                >
-                  <span className="dmc-nav-chevron" aria-hidden="true">
-                    {titleFocusIdx === 1 ? '▶' : ''}
-                  </span>
-                  <span>
-                    {locale === 'zh-TW'
-                      ? '⚙ 3D 場景編輯器 · SCENE EDITOR'
-                      : locale === 'ja'
-                        ? '⚙ 3D シーンエディタ · SCENE EDITOR'
-                        : '⚙ 3D SCENE EDITOR'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`dmc-nav-item ${titleFocusIdx === 2 ? 'kbd-focus' : ''}`}
-                  onMouseEnter={() => setTitleFocusIdx(2)}
+                  className={`dmc-nav-item ${titleFocusIdx === (isDesktopPc ? 2 : 1) ? 'kbd-focus' : ''}`}
+                  onMouseEnter={() => setTitleFocusIdx(isDesktopPc ? 2 : 1)}
                   onClick={() => {
                     rebellionAudio.play('click');
                     setOptionsOpen(true);
@@ -542,7 +567,7 @@ export const App: React.FC = () => {
                   data-testid="title-options-btn"
                 >
                   <span className="dmc-nav-chevron" aria-hidden="true">
-                    {titleFocusIdx === 2 ? '▶' : ''}
+                    {titleFocusIdx === (isDesktopPc ? 2 : 1) ? '▶' : ''}
                   </span>
                   <span>{pickText(UI_TEXT.titleOptions, locale)}</span>
                 </button>

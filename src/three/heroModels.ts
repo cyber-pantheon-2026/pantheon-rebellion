@@ -424,11 +424,9 @@ async function loadVrmWithMixamoRig(
         }
         const prevAction = actions[activeAnimName];
         for (const [k, act] of Object.entries(actions)) {
-          if (!act || act === nextAction) continue;
-          if (name === 'Idle' || k !== activeAnimName) {
-            act.setEffectiveWeight(0);
-            act.stop();
-          }
+          if (!act || act === nextAction || k === activeAnimName) continue;
+          act.setEffectiveWeight(0);
+          act.stop();
         }
         nextAction.reset();
         nextAction.enabled = true;
@@ -437,8 +435,9 @@ async function loadVrmWithMixamoRig(
         nextAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
         nextAction.clampWhenFinished = !loop;
         nextAction.play();
-        if (prevAction && prevAction !== nextAction && name !== 'Idle') {
-          prevAction.crossFadeTo(nextAction, 0.1, false);
+        if (prevAction && prevAction !== nextAction) {
+          const blendSec = name === 'Idle' ? 0.18 : 0.09;
+          prevAction.crossFadeTo(nextAction, blendSec, false);
         }
         activeAnimName = name;
       };

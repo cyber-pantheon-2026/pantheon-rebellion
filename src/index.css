@@ -3453,3 +3453,45 @@ body,
     display: none;
   }
 }
+
+
+/* Wave A: PC-only Scene Editor guard & Lock-On HUD Pill */
+@media (max-width: 767px), (pointer: coarse) {
+  .title-editor-only-pc {
+    display: none !important;
+  }
+}
+
+.dmc-lockon-pill {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(244, 63, 94, 0.72);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.35);
+  color: #f8fafc;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  z-index: 24;
+}
+
+.dmc-lockon-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #fb7185;
+  box-shadow: 0 0 10px #f43f5e;
+}
+
+.dmc-lockon-hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
