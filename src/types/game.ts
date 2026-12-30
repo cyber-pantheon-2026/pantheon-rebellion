@@ -38,14 +38,45 @@ export interface DifficultyDef {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export interface GameSettings {
+export type GraphicsPresetId = 'lowest' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+export type RenderResolutionScale = 0.6 | 0.8 | 1.0 | 1.25 | 1.5;
+export type ShadowQualityLevel = 'off' | 'low' | 'medium' | 'high';
+export type AntiAliasingMode = 'off' | 'fxaa' | 'smaa';
+export type EffectTierOffLowHigh = 'off' | 'low' | 'high';
+export type DetailTierLowMedHigh = 'low' | 'medium' | 'high';
+
+export interface GraphicsFineSettings {
+  renderResolution: RenderResolutionScale;
+  shadowQuality: ShadowQualityLevel;
+  antiAliasing: AntiAliasingMode;
+  postProcessing: boolean;
+  bloomQuality: EffectTierOffLowHigh;
+  volumetricQuality: EffectTierOffLowHigh;
+  vfxQuality: DetailTierLowMedHigh;
+  environmentDetail: DetailTierLowMedHigh;
+  autoPerfGuard: boolean;
+}
+
+export interface GameSettings extends GraphicsFineSettings {
+  // Gameplay
   showTutorials: boolean;
+  cameraSensitivity: number;
   invertCameraX: boolean;
   invertCameraY: boolean;
+  autoLockAssist: boolean;
+  showDamageNumbers: boolean;
+  uiScale: number;
+  showFpsCounter: boolean;
+  // Graphics master
+  graphicsPreset: GraphicsPresetId;
+  quality: GraphicsQuality;
   gamma: number;
+  // Audio
+  masterVolume: number;
   bgmVolume: number;
   sfxVolume: number;
-  quality: GraphicsQuality;
+  voiceVolume: number;
+  audioMuted: boolean;
 }
 
 export interface HeroDef {

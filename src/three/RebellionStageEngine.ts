@@ -222,6 +222,17 @@ export interface StageEngineDebugApi {
   setDebugShowColliders: (show: boolean) => void;
   setDebugMaterialMode: (mode: MaterialDebugMode) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
+  getAppliedGraphicsState: () => {
+    preset: string;
+    pixelRatio: number;
+    shadowEnabled: boolean;
+    shadowMapSize: number;
+    postEnabled: boolean;
+    volumetricVisible: boolean;
+    quarksVisible: boolean;
+    autoPerfGuard: boolean;
+    fogDensity: number;
+  };
   rebakeReflectionProbe: () => void;
   fillUltimate: () => void;
   destroyZone2Generator: () => void;
@@ -345,6 +356,10 @@ export class RebellionStageEngine {
   // Settings & Performance Quality State
   private invertCameraX = false;
   private invertCameraY = false;
+  private cameraSensitivity = 1.0;
+  private autoPerfGuard = true;
+  private activePreset: string = 'medium';
+  private activeShadowMapSize = 1024;
   private quality: GraphicsQuality = 'medium';
   private autoPerfActive = false;
   private lowFpsAccumSec = 0;
@@ -753,10 +768,69 @@ export class RebellionStageEngine {
   public applySettings(settings: GameSettings): void {
     this.invertCameraX = settings.invertCameraX;
     this.invertCameraY = settings.invertCameraY;
+    this.cameraSensitivity = Math.max(0.5, Math.min(2.0, settings.cameraSensitivity ?? 1.0));
+    this.autoPerfGuard = settings.autoPerfGuard ?? true;
+    this.activePreset = settings.graphicsPreset ?? settings.quality ?? 'medium';
+    this.quality = settings.quality ?? 'medium';
+
     this.post.setGamma(settings.gamma);
-    if (settings.quality && settings.quality !== this.quality) {
-      this.applyGraphicsQuality(settings.quality, false);
+
+    // 1. Render Resolution (live pixelRatio + composer resize)
+    const softwareGpu = isSoftwareRenderer(this.renderer);
+    const resScale = settings.renderResolution ?? 1.0;
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const targetDpr = Math.max(0.5, Math.min(2.25, baseDpr * resScale));
+    this.renderer.setPixelRatio(targetDpr);
+
+    const rect = this.container.getBoundingClientRect();
+    const w = Math.max(2, Math.floor(rect.width || window.innerWidth));
+    const h = Math.max(2, Math.floor(rect.height || window.innerHeight));
+    this.post.setSize(w, h);
+
+    // 2. Shadow Quality (off / 512 / 1024 / 2048)
+    const shadowQ = settings.shadowQuality ?? 'medium';
+    const shadowOn = shadowQ !== 'off';
+    const mapSz = shadowQ === 'high' ? 2048 : shadowQ === 'low' ? 512 : 1024;
+    this.renderer.shadowMap.enabled = shadowOn;
+    if (this.sunLight) {
+      this.sunLight.castShadow = shadowOn;
+      if (shadowOn && this.activeShadowMapSize !== mapSz) {
+        this.activeShadowMapSize = mapSz;
+        this.sunLight.shadow.mapSize.set(mapSz, mapSz);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
     }
+
+    // 3. Post-Processing + Bloom Intensity
+    const wantPost = (settings.postProcessing ?? true) && !softwareGpu;
+    this.post.setEnabled(wantPost);
+    const bloomQ = settings.bloomQuality ?? 'low';
+    const bloomVal = bloomQ === 'off' ? 0 : bloomQ === 'high' ? 0.56 : 0.28;
+    this.post.setBloomIntensity?.(bloomVal);
+
+    // 4. Volumetric Light Shafts (off / low / high)
+    const volQ = settings.volumetricQuality ?? 'low';
+    if (this.volumetricRig) {
+      this.volumetricRig.group.visible = volQ !== 'off';
+      this.volumetricRig.setOpacity(volQ === 'high' ? 0.19 : 0.11);
+    }
+
+    // 5. three.quarks GPU VFX Particles (low / medium / high)
+    const vfxQ = settings.vfxQuality ?? 'medium';
+    if (this.quarksVfx) {
+      this.quarksVfx.setVisible(vfxQ !== 'low');
+    }
+
+    // 6. Environment & Fog Detail (low / medium / high)
+    const envQ = settings.environmentDetail ?? 'medium';
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = envQ === 'high' ? 0.0046 : envQ === 'low' ? 0.0085 : 0.0062;
+    }
+
+    this.pushHud();
   }
 
   private async loadWorldAssetsAndUpgradeExisting(): Promise<void> {
@@ -3574,7 +3648,7 @@ export class RebellionStageEngine {
       this.realFpsAccumMs = 0;
       this.realFpsFrames = 0;
 
-      if (!this.autoPerfActive && this.elapsed > 1.8 && this.currentFps < 20) {
+      if (this.autoPerfGuard && !this.autoPerfActive && this.elapsed > 1.8 && this.currentFps < 20) {
         this.lowFpsAccumSec += 0.45;
         if (this.lowFpsAccumSec >= 1.5) {
           this.applyGraphicsQuality('low', true);
@@ -3801,10 +3875,10 @@ export class RebellionStageEngine {
       this.recalcStyleRank();
     }
 
-    // Smooth Q / E Keyboard Camera Orbit (independent of mouse drag!)
+    // Smooth Q / E Keyboard Camera Orbit (scaled by cameraSensitivity)
     const camSign = this.invertCameraX ? -1 : 1;
-    if (this.keys.has('KeyQ')) this.camYaw += 2.25 * dt * camSign;
-    if (this.keys.has('KeyE')) this.camYaw -= 2.25 * dt * camSign;
+    if (this.keys.has('KeyQ')) this.camYaw += 2.25 * this.cameraSensitivity * dt * camSign;
+    if (this.keys.has('KeyE')) this.camYaw -= 2.25 * this.cameraSensitivity * dt * camSign;
 
     const prevX = this.playerPos.x;
     const prevZ = this.playerPos.z;
@@ -4443,6 +4517,17 @@ export class RebellionStageEngine {
       setGraphicsQuality: (quality) => {
         this.applyGraphicsQuality(quality, false);
       },
+      getAppliedGraphicsState: () => ({
+        preset: this.activePreset,
+        pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
+        shadowEnabled: this.renderer.shadowMap.enabled,
+        shadowMapSize: this.renderer.shadowMap.enabled ? this.activeShadowMapSize : 0,
+        postEnabled: this.post.isEnabled(),
+        volumetricVisible: this.volumetricRig ? this.volumetricRig.group.visible : false,
+        quarksVisible: this.quarksVfx ? this.quarksVfx.batchRenderer.visible : false,
+        autoPerfGuard: this.autoPerfGuard,
+        fogDensity: this.scene.fog instanceof THREE.FogExp2 ? Number(this.scene.fog.density.toFixed(4)) : 0,
+      }),
       rebakeReflectionProbe: () => {
         this.reflectionProbe?.bake([this.playerGroup, this.debugViz.root]);
       },
@@ -4546,8 +4631,12 @@ export class RebellionStageEngine {
     this.lastMouseY = e.clientY;
     const signX = this.invertCameraX ? -1 : 1;
     const signY = this.invertCameraY ? -1 : 1;
-    this.camYaw -= dx * 0.0065 * signX;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045 * signY, 0.12, 0.72);
+    this.camYaw -= dx * 0.0065 * this.cameraSensitivity * signX;
+    this.camPitch = THREE.MathUtils.clamp(
+      this.camPitch + dy * 0.0045 * this.cameraSensitivity * signY,
+      0.12,
+      0.72,
+    );
   };
 
   private onMouseUp = (e: MouseEvent): void => {

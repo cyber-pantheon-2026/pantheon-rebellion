@@ -365,6 +365,7 @@ export interface SafePostPipeline {
   setSize: (w: number, h: number) => void;
   setGamma: (gamma: number) => void;
   setEnabled: (enabled: boolean) => void;
+  setBloomIntensity?: (intensity: number) => void;
   isEnabled: () => boolean;
   dispose: () => void;
   readonly usingComposer: boolean;
@@ -479,6 +480,9 @@ export function createSafePostPipeline(
       },
       setEnabled: (flag) => {
         enabled = flag;
+      },
+      setBloomIntensity: (val) => {
+        bloom.intensity = Math.max(0, val);
       },
       isEnabled: () => enabled,
       dispose: () => {

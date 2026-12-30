@@ -135,7 +135,8 @@ export const App: React.FC = () => {
 
   // Live sync audio & visual settings everywhere + lobby BGM crossfade on Title/Hub!
   useEffect(() => {
-    rebellionAudio.setVolumes(settings.bgmVolume, settings.sfxVolume);
+    const master = settings.audioMuted ? 0 : (settings.masterVolume ?? 1.0);
+    rebellionAudio.setVolumes(settings.bgmVolume * master, settings.sfxVolume * master);
     stageEngineRef.current?.applySettings(settings);
     showcaseStageRef.current?.setGamma(settings.gamma);
   }, [settings]);
@@ -284,6 +285,7 @@ export const App: React.FC = () => {
       {
         onHudUpdate: (snap) => setHud(snap),
         onDamagePopup: (popup) => {
+          if (storeRef.current.settings.showDamageNumbers === false) return;
           setPopups((prev) => [...prev.slice(-14), popup]);
           window.setTimeout(() => {
             setPopups((prev) => prev.filter((p) => p.id !== popup.id));
@@ -743,6 +745,11 @@ export const App: React.FC = () => {
             }}
           />
         )}
+        {hud && settings.showFpsCounter && (
+          <div className="rebellion-fps-pill" data-testid="hud-fps-pill">
+            {hud.fps} FPS · {hud.frameMs}ms
+          </div>
+        )}
         <LoadingScreen state={loadingState} locale={locale} />
         {optionsOpen && (
           <OptionsPanel
@@ -854,6 +861,11 @@ export const App: React.FC = () => {
               setMapOpen(false);
             }}
           />
+        )}
+        {hud && settings.showFpsCounter && (
+          <div className="rebellion-fps-pill" data-testid="hud-fps-pill">
+            {hud.fps} FPS · {hud.frameMs}ms
+          </div>
         )}
         <LoadingScreen state={loadingState} locale={locale} />
         {optionsOpen && (

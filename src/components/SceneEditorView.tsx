@@ -17,6 +17,7 @@ import type {
   SceneDocument,
   SceneEntityCategory,
   SceneEntityDef,
+  SceneHierarchyNode,
 } from '../ecs/types';
 import { SceneEditorEngine, type EditorTelemetry } from '../three/SceneEditorEngine';
 import type { Locale, MaterialDebugMode } from '../types/game';
@@ -49,16 +50,26 @@ const LAYER_META: Array<{ key: keyof EditorLayerFlags; label: string; color: str
   { key: 'quarks', label: 'three.quarks VFX', color: '#c084fc' },
 ];
 
+type RightDockTab = 'hierarchy' | 'code';
+
 export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SceneEditorEngine | null>(null);
 
   const [sceneId, setSceneId] = useState<string>('plaza');
   const [sceneDoc, setSceneDoc] = useState<SceneDocument>(() => cloneSceneDocument('plaza'));
+  const [hierarchyTree, setHierarchyTree] = useState<SceneHierarchyNode[]>([]);
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [rightTab, setRightTab] = useState<RightDockTab>('hierarchy');
+
   const [subView, setSubView] = useState<EditorSubView>('scene');
-  const [interactionMode, setInteractionMode] = useState<EditorInteractionMode>('view');
+  const [interactionMode, setInteractionMode] = useState<EditorInteractionMode>('edit');
   const [gizmoMode, setGizmoMode] = useState<EditorGizmoMode>('translate');
-  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [transformSpace, setTransformSpace] = useState<'world' | 'local'>('world');
+  const [layersDropdownOpen, setLayersDropdownOpen] = useState<boolean>(false);
+
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedTransform, setSelectedTransform] = useState<EcsTransform | null>(null);
   const [materialMode, setMaterialMode] = useState<MaterialDebugMode>('lit');
   const [layers, setLayers] = useState<EditorLayerFlags>({
     grid: true,
@@ -82,14 +93,13 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
   const [animSpeed, setAnimSpeed] = useState<number>(1.0);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [addPrefabId, setAddPrefabId] = useState<string>('prefab.prop_crate');
-  const [jsonDrawerOpen, setJsonDrawerOpen] = useState<boolean>(false);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<EditorTelemetry>({
     fps: 60,
     drawCalls: 0,
     triangles: 0,
-    cameraPos: [16, 14, 28],
+    cameraPos: [0, 9.6, 19.6],
     loadedEntities: 0,
     colliderCount: 0,
     boundaryCount: 0,
@@ -103,21 +113,51 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
   const allAssets = useMemo(() => getAllAssets(), []);
   const allPrefabIds = useMemo(() => getAllPrefabIds(), []);
 
-  // Mount SceneEditorEngine ONCE
+  // Mount SceneEditorEngine ONCE (starts in Edit Mode so users can click & move ANY object immediately!)
   useEffect(() => {
     const host = viewportRef.current;
     if (!host) return;
     const eng = new SceneEditorEngine(host, {
-      onSelectEntity: (eid) => setSelectedEntityId(eid),
-      onEntityTransformChanged: (eid, transform) => {
-        setSceneDoc((prev) => ({
-          ...prev,
-          entities: prev.entities.map((e) => (e.id === eid ? { ...e, transform } : e)),
-        }));
+      onSelectEntity: (nid, transform) => {
+        setSelectedNodeId(nid);
+        setSelectedTransform(transform ?? null);
+        // Auto-expand parent baked node when a sub-mesh is clicked in 3D Viewport!
+        if (nid && nid.includes('::')) {
+          const parentId = nid.split('::')[0];
+          setExpandedNodes((prev) => ({ ...prev, [parentId]: true }));
+        }
+      },
+      onEntityTransformChanged: (nid, transform) => {
+        setSelectedTransform(transform);
+        setSceneDoc((prev) => {
+          const isEntity = prev.entities.some((e) => e.id === nid);
+          if (isEntity) {
+            return {
+              ...prev,
+              entities: prev.entities.map((e) => (e.id === nid ? { ...e, transform } : e)),
+            };
+          }
+          return {
+            ...prev,
+            nodeOverrides: {
+              ...(prev.nodeOverrides ?? {}),
+              [nid]: transform,
+            },
+          };
+        });
+      },
+      onHierarchyChanged: (tree) => {
+        setHierarchyTree(tree);
+        // Expand baked scene root by default so users immediately see sub-objects!
+        const bakedRoot = tree.find((n) => n.children.length > 0);
+        if (bakedRoot) {
+          setExpandedNodes((prev) => ({ ...prev, [bakedRoot.id]: true }));
+        }
       },
       onTelemetry: (t) => setTelemetry(t),
     });
     engineRef.current = eng;
+    eng.setInteractionMode('edit');
     void eng.loadScene(cloneSceneDocument('plaza'));
 
     return () => {
@@ -131,7 +171,8 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     setSceneId(nextId);
     setSceneDoc(fresh);
     setSubView('scene');
-    setSelectedEntityId(null);
+    setSelectedNodeId(null);
+    setSelectedTransform(null);
     engineRef.current?.setSubView('scene');
     void engineRef.current?.loadScene(fresh);
   }, []);
@@ -139,6 +180,7 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
   const handleSubViewChange = useCallback(
     (next: EditorSubView) => {
       setSubView(next);
+      setLayersDropdownOpen(false);
       engineRef.current?.setSubView(next);
       if (next === 'model') {
         void engineRef.current?.inspectAssetOrPrefab(selectedModelKey);
@@ -157,14 +199,21 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     });
   }, []);
 
-  const handleInteractionMode = useCallback((m: EditorInteractionMode) => {
-    setInteractionMode(m);
-    engineRef.current?.setInteractionMode(m);
+  const handleSelectTool = useCallback((mode: EditorInteractionMode, gizmo?: EditorGizmoMode) => {
+    setInteractionMode(mode);
+    engineRef.current?.setInteractionMode(mode);
+    if (gizmo) {
+      setGizmoMode(gizmo);
+      engineRef.current?.setGizmoMode(gizmo);
+    }
   }, []);
 
-  const handleGizmoMode = useCallback((g: EditorGizmoMode) => {
-    setGizmoMode(g);
-    engineRef.current?.setGizmoMode(g);
+  const handleToggleSpace = useCallback(() => {
+    setTransformSpace((prev) => {
+      const next = prev === 'world' ? 'local' : 'world';
+      engineRef.current?.setTransformSpace(next);
+      return next;
+    });
   }, []);
 
   const handleMaterialMode = useCallback((m: MaterialDebugMode) => {
@@ -172,29 +221,19 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     engineRef.current?.setMaterialMode(m);
   }, []);
 
-  const handleSelectEntity = useCallback((eid: string) => {
-    setSelectedEntityId(eid);
-    engineRef.current?.selectEntity(eid);
-    engineRef.current?.focusEntity(eid);
+  const handleSelectTreeNode = useCallback((nodeId: string, focus = false) => {
+    setSelectedNodeId(nodeId);
+    engineRef.current?.selectEntity(nodeId);
+    if (focus) engineRef.current?.focusEntity(nodeId);
   }, []);
-
-  const handleInspectSelectedInModelViewer = useCallback(() => {
-    const ent = sceneDoc.entities.find((e) => e.id === selectedEntityId);
-    const key = ent?.prefabId ?? ent?.assetId;
-    if (!key) return;
-    setSelectedModelKey(key);
-    setSubView('model');
-    engineRef.current?.setSubView('model');
-    void engineRef.current?.inspectAssetOrPrefab(key);
-  }, [sceneDoc.entities, selectedEntityId]);
 
   const handleAddPrefabEntity = useCallback(() => {
     const pref = getPrefabById(addPrefabId);
     if (!pref) return;
-    const scaleArr = (pref.components.Transform?.scale as [number, number, number] | undefined) ?? [1, 1, 1];
-    const cat: SceneEntityCategory = addPrefabId.includes('hero') || addPrefabId.includes('enemy')
-      ? 'living'
-      : 'prop';
+    const scaleArr =
+      (pref.components.Transform?.scale as [number, number, number] | undefined) ?? [1, 1, 1];
+    const cat: SceneEntityCategory =
+      addPrefabId.includes('hero') || addPrefabId.includes('enemy') ? 'living' : 'prop';
     const ent: SceneEntityDef = {
       id: `${addPrefabId.replace('.', '_')}_${Date.now().toString(36)}`,
       name: `${addPrefabId} (Instance)`,
@@ -215,48 +254,82 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
 
   const handleNumericTransform = useCallback(
     (field: keyof EcsTransform, axis: 0 | 1 | 2, raw: string) => {
-      if (!selectedEntityId) return;
+      if (!selectedNodeId || !selectedTransform) return;
       const val = Number(raw);
       if (!Number.isFinite(val)) return;
+      const nextT: EcsTransform = {
+        position: [...selectedTransform.position] as [number, number, number],
+        rotationDeg: [...selectedTransform.rotationDeg] as [number, number, number],
+        scale: [...selectedTransform.scale] as [number, number, number],
+      };
+      nextT[field][axis] = val;
+      setSelectedTransform(nextT);
+      engineRef.current?.updateEntityTransform(selectedNodeId, nextT);
       setSceneDoc((prev) => {
-        const entities = prev.entities.map((e) => {
-          if (e.id !== selectedEntityId) return e;
-          const nextT: EcsTransform = {
-            position: [...e.transform.position] as [number, number, number],
-            rotationDeg: [...e.transform.rotationDeg] as [number, number, number],
-            scale: [...e.transform.scale] as [number, number, number],
+        const isEntity = prev.entities.some((e) => e.id === selectedNodeId);
+        if (isEntity) {
+          return {
+            ...prev,
+            entities: prev.entities.map((e) =>
+              e.id === selectedNodeId ? { ...e, transform: nextT } : e,
+            ),
           };
-          nextT[field][axis] = val;
-          engineRef.current?.updateEntityTransform(selectedEntityId, nextT);
-          return { ...e, transform: nextT };
-        });
-        return { ...prev, entities };
+        }
+        return {
+          ...prev,
+          nodeOverrides: {
+            ...(prev.nodeOverrides ?? {}),
+            [selectedNodeId]: nextT,
+          },
+        };
       });
     },
-    [selectedEntityId],
+    [selectedNodeId, selectedTransform],
   );
 
   const handleCopySceneJson = useCallback(() => {
     const text = JSON.stringify(sceneDoc, null, 2);
     void navigator.clipboard?.writeText(text).catch(() => {});
-    setCopyToast('Copied scene.json!');
+    setCopyToast('Copied!');
     window.setTimeout(() => setCopyToast(null), 1800);
   }, [sceneDoc]);
 
   const selectedEntity = useMemo(
-    () => sceneDoc.entities.find((e) => e.id === selectedEntityId) ?? null,
-    [sceneDoc.entities, selectedEntityId],
+    () => sceneDoc.entities.find((e) => e.id === selectedNodeId) ?? null,
+    [sceneDoc.entities, selectedNodeId],
   );
+  const selectedTreeNode = useMemo(() => {
+    for (const root of hierarchyTree) {
+      if (root.id === selectedNodeId) return root;
+      const sub = root.children.find((c) => c.id === selectedNodeId);
+      if (sub) return sub;
+    }
+    return null;
+  }, [hierarchyTree, selectedNodeId]);
+
+  const handleInspectSelectedInModelViewer = useCallback(() => {
+    const key = selectedEntity?.prefabId ?? selectedEntity?.assetId;
+    if (!key) return;
+    setSelectedModelKey(key);
+    setSubView('model');
+    engineRef.current?.setSubView('model');
+    void engineRef.current?.inspectAssetOrPrefab(key);
+  }, [selectedEntity]);
+
   const inspectedPrefab = getPrefabById(selectedModelKey);
   const inspectedAsset = getAssetById(inspectedPrefab?.asset ?? selectedModelKey);
   const activeHeroStrategy = useMemo(
-    () => HERO_ANIMATION_STRATEGIES.find((s) => s.heroId === selectedHeroId) ?? HERO_ANIMATION_STRATEGIES[0],
+    () =>
+      HERO_ANIMATION_STRATEGIES.find((s) => s.heroId === selectedHeroId) ??
+      HERO_ANIMATION_STRATEGIES[0],
     [selectedHeroId],
   );
 
+  const activeLayerCount = Object.values(layers).filter(Boolean).length;
+
   return (
     <div className="rebellion-editor-root" data-testid="scene-editor-screen">
-      {/* TOP BAR */}
+      {/* TOP COMPACT STUDIO RIBBON */}
       <header className="ed-topbar">
         <div className="ed-topbar__left">
           <button
@@ -287,9 +360,9 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
         <nav className="ed-tabs" role="tablist">
           {(
             [
-              ['scene', '🗺 Scene ECS'],
+              ['scene', '🗺 Scene'],
               ['model', '📦 Model / Prefab'],
-              ['character', '💃 Character Detail'],
+              ['character', '💃 Character'],
               ['shader', '🎨 Shader / UV'],
             ] as const
           ).map(([id, label]) => (
@@ -308,142 +381,178 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
         </nav>
 
         <div className="ed-topbar__right">
-          {subView === 'scene' && (
-            <div className="ed-mode-pill" role="group" aria-label="View or Edit Mode">
-              <button
-                type="button"
-                className={`ed-mode-btn ${interactionMode === 'view' ? 'active' : ''}`}
-                onClick={() => handleInteractionMode('view')}
-                data-testid="editor-mode-view"
-              >
-                👁 VIEW
-              </button>
-              <button
-                type="button"
-                className={`ed-mode-btn ${interactionMode === 'edit' ? 'active' : ''}`}
-                onClick={() => handleInteractionMode('edit')}
-                data-testid="editor-mode-edit"
-              >
-                ✏ EDIT
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="ed-btn ed-btn--cyan"
-            onClick={() => setJsonDrawerOpen((v) => !v)}
-            data-testid="editor-json-btn"
-          >
-            {'{ }'} scene.json
-          </button>
+          <span className="ed-badge">{ASSET_MANIFEST.blend_coverage} .blend</span>
           <span className="ed-telemetry-pill" data-testid="editor-telemetry">
             {telemetry.fps} FPS · {telemetry.drawCalls} DC · {(telemetry.triangles / 1000).toFixed(1)}k △
           </span>
         </div>
       </header>
 
-      {/* MAIN 3-PANE WORKBENCH */}
-      <div className="ed-workbench">
-        {/* LEFT PANEL: Layer Toggles + Scene Hierarchy */}
-        <aside className="ed-sidebar ed-sidebar--left">
-          <div className="ed-panel-head">
-            <strong>ENGINE LAYERS</strong>
-            <span className="ed-badge">
-              COL {telemetry.colliderCount} + BND {telemetry.boundaryCount}
-            </span>
-          </div>
-          <div className="ed-layer-grid">
-            {LAYER_META.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`ed-layer-chip ${layers[item.key] ? 'on' : ''}`}
-                onClick={() => handleToggleLayer(item.key)}
-                data-testid={`editor-layer-${item.key}`}
-              >
-                <i style={{ background: item.color }} />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="ed-panel-head" style={{ marginTop: 10 }}>
-            <strong>ECS HIERARCHY ({sceneDoc.entities.length})</strong>
-            <span className="ed-badge">{ASSET_MANIFEST.blend_coverage} .blend</span>
-          </div>
-
-          <div className="ed-add-row">
-            <select
-              className="ed-select ed-select--sm"
-              value={addPrefabId}
-              onChange={(e) => setAddPrefabId(e.target.value)}
-            >
-              {allPrefabIds.map((pid) => (
-                <option key={pid} value={pid}>
-                  {pid}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="ed-btn ed-btn--sm"
-              onClick={handleAddPrefabEntity}
-              data-testid="editor-spawn-prefab-btn"
-            >
-              + Spawn
-            </button>
-          </div>
-
-          <div className="ed-entity-list">
-            {sceneDoc.entities.map((ent) => (
-              <button
-                key={ent.id}
-                type="button"
-                className={`ed-entity-row ${selectedEntityId === ent.id ? 'selected' : ''}`}
-                onClick={() => handleSelectEntity(ent.id)}
-                data-testid={`editor-entity-${ent.id}`}
-              >
-                <span className={`ed-cat-tag ed-cat--${ent.category}`}>{ent.category}</span>
-                <span className="ed-entity-name">{ent.name}</span>
-              </button>
-            ))}
-          </div>
-        </aside>
-
-        {/* CENTER: LIVE 3D VIEWPORT */}
+      {/* UNITY 2-PANE WORKBENCH: MASSIVE GL VIEWPORT (1fr) + RIGHT STUDIO DOCK (348px) */}
+      <div className="ed-workbench ed-workbench--unity">
+        {/* LEFT/CENTER: FULL-EXPANSE 3D GL VIEWPORT WITH UNITY FLOATING TOOLBARS */}
         <main className="ed-viewport-wrap">
           <div ref={viewportRef} className="ed-viewport-canvas" data-testid="editor-3d-viewport" />
 
-          {/* Floating Gizmo & Camera Hint Bar */}
-          <div className="ed-viewport-overlay-top">
-            {subView === 'scene' && interactionMode === 'edit' && (
-              <div className="ed-gizmo-bar" data-testid="editor-gizmo-bar">
-                {(['translate', 'rotate', 'scale'] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    className={`ed-btn ed-btn--sm ${gizmoMode === g ? 'ed-btn--active' : ''}`}
-                    onClick={() => handleGizmoMode(g)}
-                    data-testid={`editor-gizmo-${g}`}
-                  >
-                    {g.toUpperCase()}
-                  </button>
-                ))}
+          {/* UNITY FLOATING TOP SCENE OVERLAY BAR (Pivot/Space + Layers ▾ + Prefab Spawn) */}
+          {subView === 'scene' && (
+            <div className="ed-unity-topbar" data-testid="editor-unity-topbar">
+              <div className="ed-unity-group">
+                <button
+                  type="button"
+                  className={`ed-u-btn ${interactionMode === 'view' ? 'active' : ''}`}
+                  onClick={() => handleSelectTool('view')}
+                  data-testid="editor-mode-view"
+                >
+                  👁 View
+                </button>
+                <button
+                  type="button"
+                  className={`ed-u-btn ${interactionMode === 'edit' ? 'active' : ''}`}
+                  onClick={() => handleSelectTool('edit', gizmoMode)}
+                  data-testid="editor-mode-edit"
+                >
+                  ✏ Edit
+                </button>
               </div>
-            )}
-            <div className="ed-cam-hint">
-              WASD Fly · Q/E Up/Down · Drag Look · Click Select · CAM ({telemetry.cameraPos.join(', ')})
+
+              <div className="ed-unity-group">
+                <button
+                  type="button"
+                  className="ed-u-btn"
+                  onClick={handleToggleSpace}
+                  data-testid="editor-space-btn"
+                >
+                  🌐 {transformSpace === 'world' ? 'Global' : 'Local'}
+                </button>
+
+                <div className="ed-layers-anchor">
+                  <button
+                    type="button"
+                    className={`ed-u-btn ${layersDropdownOpen ? 'active' : ''}`}
+                    onClick={() => setLayersDropdownOpen((v) => !v)}
+                    data-testid="editor-layers-dropdown-btn"
+                  >
+                    ⊞ Layers ({activeLayerCount}/10) ▾
+                  </button>
+
+                  {layersDropdownOpen && (
+                    <div className="ed-layers-popover" data-testid="editor-layers-popover">
+                      <div className="ed-layers-popover__head">
+                        <strong>SCENE LAYERS</strong>
+                        <span>
+                          COL {telemetry.colliderCount} + BND {telemetry.boundaryCount}
+                        </span>
+                      </div>
+                      {LAYER_META.map((item) => (
+                        <label
+                          key={item.key}
+                          className="ed-layers-check"
+                          data-testid={`editor-layer-${item.key}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={layers[item.key]}
+                            onChange={() => handleToggleLayer(item.key)}
+                          />
+                          <i style={{ background: item.color }} />
+                          <span>{item.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="ed-unity-group ed-unity-spawn">
+                <select
+                  className="ed-u-select"
+                  value={addPrefabId}
+                  onChange={(e) => setAddPrefabId(e.target.value)}
+                  aria-label="Prefab to spawn"
+                >
+                  {allPrefabIds.map((pid) => (
+                    <option key={pid} value={pid}>
+                      {pid}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="ed-u-btn ed-u-btn--accent"
+                  onClick={handleAddPrefabEntity}
+                  data-testid="editor-spawn-prefab-btn"
+                >
+                  + Spawn
+                </button>
+              </div>
+
+              <div className="ed-cam-hint">
+                Click Pick · Drag Orbit · WASD Fly · CAM ({telemetry.cameraPos.join(', ')})
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* UNITY FLOATING LEFT VERTICAL TOOL DOCK (Hand / Move / Rotate / Scale / Focus) */}
+          {subView === 'scene' && (
+            <div className="ed-unity-toolstrip" data-testid="editor-unity-toolstrip">
+              <div className="ed-unity-toolstrip__grip" aria-hidden="true">═</div>
+              <button
+                type="button"
+                title="View / Hand Orbit"
+                className={`ed-tool-icon ${interactionMode === 'view' ? 'active' : ''}`}
+                onClick={() => handleSelectTool('view')}
+                data-testid="editor-tool-hand"
+              >
+                ✋
+              </button>
+              <button
+                type="button"
+                title="Move Tool (Translate)"
+                className={`ed-tool-icon ${interactionMode === 'edit' && gizmoMode === 'translate' ? 'active' : ''}`}
+                onClick={() => handleSelectTool('edit', 'translate')}
+                data-testid="editor-tool-translate"
+              >
+                ✥
+              </button>
+              <button
+                type="button"
+                title="Rotate Tool"
+                className={`ed-tool-icon ${interactionMode === 'edit' && gizmoMode === 'rotate' ? 'active' : ''}`}
+                onClick={() => handleSelectTool('edit', 'rotate')}
+                data-testid="editor-tool-rotate"
+              >
+                ⟳
+              </button>
+              <button
+                type="button"
+                title="Scale Tool"
+                className={`ed-tool-icon ${interactionMode === 'edit' && gizmoMode === 'scale' ? 'active' : ''}`}
+                onClick={() => handleSelectTool('edit', 'scale')}
+                data-testid="editor-tool-scale"
+              >
+                ⤢
+              </button>
+              <button
+                type="button"
+                title="Focus Selected Object"
+                className="ed-tool-icon"
+                disabled={!selectedNodeId}
+                onClick={() => selectedNodeId && engineRef.current?.focusEntity(selectedNodeId)}
+                data-testid="editor-tool-focus"
+              >
+                🎯
+              </button>
+            </div>
+          )}
 
           {/* Collision Legend Overlay when Colliders Layer is ON */}
           {subView === 'scene' && layers.colliders && (
             <div className="ed-collision-legend" data-testid="editor-collision-legend">
-              <span><i style={{ background: '#ef4444' }} /> Wall</span>
+              <span><i style={{ background: '#ef4444' }} /> Wall / OBB</span>
               <span><i style={{ background: '#f97316' }} /> Jump Platform</span>
               <span><i style={{ background: '#a855f7' }} /> Ceiling</span>
-              <span><i style={{ background: '#ec4899' }} /> World/Gate Boundary Clamp</span>
+              <span><i style={{ background: '#ec4899' }} /> Boundary Clamp</span>
               <span><i style={{ background: '#22d3ee' }} /> Trigger</span>
             </div>
           )}
@@ -451,118 +560,208 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
           {telemetry.loadingLabel && (
             <div className="ed-loading-pill">{telemetry.loadingLabel}</div>
           )}
-
-          {jsonDrawerOpen && (
-            <div className="ed-json-drawer" data-testid="editor-json-drawer">
-              <div className="ed-json-drawer__head">
-                <strong>LIVE scene.json ({sceneDoc.sceneId})</strong>
-                <div>
-                  <button type="button" className="ed-btn ed-btn--sm" onClick={handleCopySceneJson}>
-                    {copyToast ?? 'Copy JSON'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-btn ed-btn--sm ed-btn--ghost"
-                    onClick={() => setJsonDrawerOpen(false)}
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-              <pre className="ed-json-pre">{JSON.stringify(sceneDoc, null, 2)}</pre>
-            </div>
-          )}
         </main>
 
-        {/* RIGHT PANEL: CONTEXT INSPECTOR (Scene / Model / Character / Shader-UV) */}
-        <aside className="ed-sidebar ed-sidebar--right">
+        {/* RIGHT STUDIO DOCK: [🌳 Hierarchy | { } Code] + TRANSFORM INSPECTOR */}
+        <aside className="ed-sidebar ed-sidebar--right ed-sidebar--unity-right">
           {subView === 'scene' && (
             <>
-              <div className="ed-panel-head">
-                <strong>ENTITY INSPECTOR</strong>
-                <span className="ed-badge">{interactionMode.toUpperCase()}</span>
+              {/* DUAL TAB BAR: HIERARCHY TREE vs CODE (scene.json) */}
+              <div className="ed-right-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === 'hierarchy'}
+                  className={`ed-right-tab ${rightTab === 'hierarchy' ? 'active' : ''}`}
+                  onClick={() => setRightTab('hierarchy')}
+                  data-testid="editor-right-tab-hierarchy"
+                >
+                  🌳 Hierarchy ({hierarchyTree.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === 'code'}
+                  className={`ed-right-tab ${rightTab === 'code' ? 'active' : ''}`}
+                  onClick={() => setRightTab('code')}
+                  data-testid="editor-right-tab-code"
+                >
+                  {'{ }'} Code (scene.json)
+                </button>
               </div>
-              {selectedEntity ? (
-                <div className="ed-inspector-body" data-testid="editor-entity-inspector">
-                  <div className="ed-prop-title">{selectedEntity.name}</div>
-                  <div className="ed-prop-meta">
-                    ID: <code>{selectedEntity.id}</code>
-                    {selectedEntity.prefabId && (
-                      <>
-                        <br />
-                        Prefab: <code>{selectedEntity.prefabId}</code>
-                      </>
-                    )}
-                    {selectedEntity.assetId && (
-                      <>
-                        <br />
-                        Asset: <code>{selectedEntity.assetId}</code>
-                      </>
-                    )}
+
+              {rightTab === 'hierarchy' ? (
+                <div className="ed-unity-dock-body">
+                  {/* EXPANDABLE UNITY TREE VIEW (ECS ENTITIES + INDIVIDUAL .GLB SUB-OBJECTS!) */}
+                  <div className="ed-tree-wrap" data-testid="editor-hierarchy-tree">
+                    {hierarchyTree.map((node) => {
+                      const hasKids = node.children.length > 0;
+                      const isExpanded = Boolean(expandedNodes[node.id]);
+                      const isSel = selectedNodeId === node.id;
+                      return (
+                        <div key={node.id} className="ed-tree-group">
+                          <div className={`ed-tree-row ${isSel ? 'selected' : ''}`}>
+                            {hasKids ? (
+                              <button
+                                type="button"
+                                className="ed-tree-caret"
+                                onClick={() =>
+                                  setExpandedNodes((prev) => ({
+                                    ...prev,
+                                    [node.id]: !prev[node.id],
+                                  }))
+                                }
+                                data-testid={`editor-tree-toggle-${node.id}`}
+                              >
+                                {isExpanded ? '▾' : '▸'}
+                              </button>
+                            ) : (
+                              <span className="ed-tree-caret ed-tree-caret--empty" />
+                            )}
+                            <button
+                              type="button"
+                              className="ed-tree-btn"
+                              onClick={() => handleSelectTreeNode(node.id, false)}
+                              onDoubleClick={() => handleSelectTreeNode(node.id, true)}
+                              data-testid={`editor-entity-${node.id}`}
+                            >
+                              <span className={`ed-cat-tag ed-cat--${node.category}`}>
+                                {node.category}
+                              </span>
+                              <span className="ed-entity-name">{node.name}</span>
+                              {hasKids && (
+                                <span className="ed-tree-count">{node.children.length}</span>
+                              )}
+                            </button>
+                          </div>
+
+                          {hasKids && isExpanded && (
+                            <div className="ed-tree-children">
+                              {node.children.map((sub) => {
+                                const subSel = selectedNodeId === sub.id;
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    className={`ed-tree-subrow ${subSel ? 'selected' : ''}`}
+                                    onClick={() => handleSelectTreeNode(sub.id, false)}
+                                    onDoubleClick={() => handleSelectTreeNode(sub.id, true)}
+                                    data-testid={`editor-subnode-${sub.name}`}
+                                  >
+                                    <span className="ed-sub-dot">◇</span>
+                                    <span className="ed-entity-name">{sub.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {(selectedEntity.prefabId || selectedEntity.assetId) && (
-                    <button
-                      type="button"
-                      className="ed-btn ed-btn--cyan ed-btn--full"
-                      onClick={handleInspectSelectedInModelViewer}
-                      data-testid="editor-open-model-viewer-btn"
-                    >
-                      📦 Open in Model / Prefab Viewer
-                    </button>
-                  )}
-
-                  {(['position', 'rotationDeg', 'scale'] as const).map((field) => (
-                    <div key={field} className="ed-vec-group">
-                      <label className="ed-vec-label">
-                        {field === 'position'
-                          ? 'POSITION (m)'
-                          : field === 'rotationDeg'
-                            ? 'ROTATION (deg)'
-                            : 'SCALE'}
-                      </label>
-                      <div className="ed-vec-inputs">
-                        {([0, 1, 2] as const).map((axis) => (
-                          <input
-                            key={axis}
-                            type="number"
-                            step={field === 'rotationDeg' ? 5 : 0.1}
-                            disabled={interactionMode !== 'edit'}
-                            value={selectedEntity.transform[field][axis]}
-                            onChange={(e) => handleNumericTransform(field, axis, e.target.value)}
-                            className="ed-num-input"
-                          />
-                        ))}
-                      </div>
+                  {/* LIVE TRANSFORM INSPECTOR */}
+                  <div className="ed-inspector-pane" data-testid="editor-entity-inspector">
+                    <div className="ed-panel-head">
+                      <strong>INSPECTOR</strong>
+                      <span className="ed-badge">
+                        {selectedTreeNode?.isSubObject ? 'SUB-MESH' : interactionMode.toUpperCase()}
+                      </span>
                     </div>
-                  ))}
 
-                  <div className="ed-subhead">ECS COMPONENTS</div>
-                  <pre className="ed-mini-json">
-                    {JSON.stringify(selectedEntity.components, null, 2)}
-                  </pre>
+                    {selectedNodeId && selectedTransform ? (
+                      <div className="ed-inspector-body">
+                        <div className="ed-prop-title" data-testid="editor-selected-name">
+                          {selectedTreeNode?.name ?? selectedNodeId}
+                        </div>
+                        <div className="ed-prop-meta">
+                          Node: <code>{selectedNodeId}</code>
+                        </div>
 
-                  {interactionMode === 'edit' && selectedEntity.category !== 'baked' && (
-                    <button
-                      type="button"
-                      className="ed-btn ed-btn--danger ed-btn--full"
-                      onClick={() => {
-                        engineRef.current?.removeEntity(selectedEntity.id);
-                        setSceneDoc((prev) => ({
-                          ...prev,
-                          entities: prev.entities.filter((e) => e.id !== selectedEntity.id),
-                        }));
-                        setSelectedEntityId(null);
-                      }}
-                    >
-                      🗑 Delete Entity
-                    </button>
-                  )}
+                        {selectedEntity && (selectedEntity.prefabId || selectedEntity.assetId) && (
+                          <button
+                            type="button"
+                            className="ed-btn ed-btn--cyan ed-btn--full"
+                            onClick={handleInspectSelectedInModelViewer}
+                            data-testid="editor-open-model-viewer-btn"
+                          >
+                            📦 Open in Model / Prefab Viewer
+                          </button>
+                        )}
+
+                        {(['position', 'rotationDeg', 'scale'] as const).map((field) => (
+                          <div key={field} className="ed-vec-group">
+                            <label className="ed-vec-label">
+                              {field === 'position'
+                                ? 'POSITION (X / Y / Z)'
+                                : field === 'rotationDeg'
+                                  ? 'ROTATION (°)'
+                                  : 'SCALE'}
+                            </label>
+                            <div className="ed-vec-inputs">
+                              {([0, 1, 2] as const).map((axis) => (
+                                <input
+                                  key={axis}
+                                  type="number"
+                                  step={field === 'rotationDeg' ? 5 : 0.25}
+                                  value={selectedTransform[field][axis]}
+                                  onChange={(e) =>
+                                    handleNumericTransform(field, axis, e.target.value)
+                                  }
+                                  className="ed-num-input"
+                                  data-testid={`editor-input-${field}-${axis}`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+
+                        {selectedEntity && (
+                          <>
+                            <div className="ed-subhead">ECS COMPONENTS</div>
+                            <pre className="ed-mini-json">
+                              {JSON.stringify(selectedEntity.components, null, 2)}
+                            </pre>
+                          </>
+                        )}
+
+                        {selectedEntity && selectedEntity.category !== 'baked' && (
+                          <button
+                            type="button"
+                            className="ed-btn ed-btn--danger ed-btn--full"
+                            onClick={() => {
+                              engineRef.current?.removeEntity(selectedEntity.id);
+                              setSceneDoc((prev) => ({
+                                ...prev,
+                                entities: prev.entities.filter((e) => e.id !== selectedEntity.id),
+                              }));
+                              setSelectedNodeId(null);
+                              setSelectedTransform(null);
+                            }}
+                          >
+                            🗑 Delete Entity
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="ed-empty-hint">
+                        Click <strong>any individual 3D object</strong> in the viewport (buildings,
+                        fountain, benches, heroes, crates) or pick a node in{' '}
+                        <strong>🌳 Hierarchy</strong> to attach the Move / Rotate / Scale Gizmo!
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
-                <div className="ed-empty-hint">
-                  Click any 3D object in the viewport or Hierarchy to inspect its ECS components,
-                  open its Model/Prefab Viewer, or switch to <strong>EDIT</strong> mode to move/rotate/scale!
+                /* CODE TAB: LIVE scene.json */
+                <div className="ed-code-pane" data-testid="editor-code-pane">
+                  <div className="ed-code-head">
+                    <strong>scene.json ({sceneDoc.sceneId})</strong>
+                    <button type="button" className="ed-btn ed-btn--sm ed-btn--cyan" onClick={handleCopySceneJson}>
+                      {copyToast ?? '📋 Copy JSON'}
+                    </button>
+                  </div>
+                  <pre className="ed-json-pre">{JSON.stringify(sceneDoc, null, 2)}</pre>
                 </div>
               )}
             </>
@@ -572,7 +771,9 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
             <div className="ed-inspector-body" data-testid="editor-model-viewer-panel">
               <div className="ed-panel-head">
                 <strong>MODEL / PREFAB VIEWER</strong>
-                <span className="ed-badge">{allAssets.length} GLB · {allPrefabIds.length} PREFAB</span>
+                <span className="ed-badge">
+                  {allAssets.length} GLB · {allPrefabIds.length} PREFAB
+                </span>
               </div>
 
               <div className="ed-subhead">PREFABS (key-value)</div>
@@ -607,7 +808,9 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                       }}
                     >
                       <strong>{a.id}</strong>
-                      <span>{a.file_size_mb} MB · {(a.stats.triangles / 1000).toFixed(1)}k △</span>
+                      <span>
+                        {a.file_size_mb} MB · {(a.stats.triangles / 1000).toFixed(1)}k △
+                      </span>
                     </button>
                   ))}
               </div>
@@ -616,18 +819,18 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                 <div className="ed-asset-card">
                   <div className="ed-prop-title">{inspectedAsset.label}</div>
                   <div className="ed-kv-grid">
-                    <span>Format</span><strong>{inspectedAsset.format.toUpperCase()}</strong>
-                    <span>Triangles</span><strong>{inspectedAsset.stats.triangles.toLocaleString()}</strong>
+                    <span>Format</span>
+                    <strong>{inspectedAsset.format.toUpperCase()}</strong>
+                    <span>Triangles</span>
+                    <strong>{inspectedAsset.stats.triangles.toLocaleString()}</strong>
                     <span>Meshes / Mats</span>
-                    <strong>{inspectedAsset.stats.meshes} / {inspectedAsset.stats.materials}</strong>
-                    <span>.blend Mode</span><strong>{inspectedAsset.blend_mode}</strong>
+                    <strong>
+                      {inspectedAsset.stats.meshes} / {inspectedAsset.stats.materials}
+                    </strong>
+                    <span>.blend Mode</span>
+                    <strong>{inspectedAsset.blend_mode}</strong>
                   </div>
                   <div className="ed-blend-path">{inspectedAsset.blend_source}</div>
-                  {inspectedAsset.aabb && (
-                    <div className="ed-blend-path">
-                      AABB Size: [{inspectedAsset.aabb.size.map((n) => n.toFixed(2)).join(', ')}] m
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -718,10 +921,6 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
               </div>
 
               <div className="ed-subhead">ANIMATION STRATEGY MAP</div>
-              <div className="ed-strategy-meta">
-                Socket: <code>{activeHeroStrategy.weaponBone ?? 'None'}</code> ·
-                AutoHumanBones: <code>{String(!activeHeroStrategy.disableAutoHumanBones)}</code>
-              </div>
               <div className="ed-strategy-table">
                 {activeHeroStrategy.stateTransitions.map((row) => (
                   <div
@@ -730,7 +929,9 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                   >
                     <strong>{row.state}</strong>
                     <code>{row.clip}</code>
-                    <span>{row.blendSec}s · {row.rule}</span>
+                    <span>
+                      {row.blendSec}s · {row.rule}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -762,10 +963,14 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
               <div className="ed-subhead">ENGINE VISUAL PIPELINE</div>
               <div className="ed-asset-card">
                 <div className="ed-kv-grid">
-                  <span>Post-FX</span><strong>pmndrs/postprocessing (MSAA 0)</strong>
-                  <span>VFX Engine</span><strong>three.quarks BatchedRenderer</strong>
-                  <span>Volumetrics</span><strong>Fresnel God-Ray GLSL</strong>
-                  <span>Shadow Map</span><strong>1024px PCFSoftShadowMap</strong>
+                  <span>Post-FX</span>
+                  <strong>pmndrs/postprocessing (MSAA 0)</strong>
+                  <span>VFX Engine</span>
+                  <strong>three.quarks BatchedRenderer</strong>
+                  <span>Volumetrics</span>
+                  <strong>Fresnel God-Ray GLSL</strong>
+                  <span>Shadow Map</span>
+                  <strong>1024px PCFSoftShadowMap</strong>
                 </div>
                 <button
                   type="button"

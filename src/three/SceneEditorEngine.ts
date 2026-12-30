@@ -10,6 +10,7 @@ import type {
   EditorSubView,
   SceneDocument,
   SceneEntityDef,
+  SceneHierarchyNode,
 } from '../ecs/types';
 import { getCachedAssetUrl } from '../engine/assetCache';
 import type { HeroId, MaterialDebugMode } from '../types/game';
@@ -36,8 +37,9 @@ export interface EditorTelemetry {
 }
 
 export interface SceneEditorCallbacks {
-  onSelectEntity: (entityId: string | null) => void;
+  onSelectEntity: (entityId: string | null, transform?: EcsTransform | null) => void;
   onEntityTransformChanged: (entityId: string, transform: EcsTransform) => void;
+  onHierarchyChanged?: (tree: SceneHierarchyNode[]) => void;
   onTelemetry: (telemetry: EditorTelemetry) => void;
 }
 
@@ -62,7 +64,11 @@ export class SceneEditorEngine {
   private readonly gridHelper = new THREE.GridHelper(120, 60, 0x38bdf8, 0x1e293b);
   private readonly axesHelper = new THREE.AxesHelper(6);
   private readonly entityObjects = new Map<string, THREE.Object3D>();
+  private readonly selectableObjects = new Map<string, THREE.Object3D>();
   private readonly entityDefs = new Map<string, SceneEntityDef>();
+  private hierarchyTree: SceneHierarchyNode[] = [];
+  private gizmoWasDragging = false;
+  private transformSpace: 'world' | 'local' = 'world';
   private selectionBox: THREE.BoxHelper | null = null;
   private volumetricRig: VolumetricLightRig | null = null;
   private quarksVfx: QuarksVfxRig | null = null;
@@ -196,32 +202,26 @@ export class SceneEditorEngine {
     this.transformControls.getHelper().visible = false;
     this.transformControls.enabled = false;
     this.transformControls.addEventListener('dragging-changed', (ev) => {
-      if (ev.value) this.draggingLook = false;
+      if (ev.value) {
+        this.draggingLook = false;
+        this.gizmoWasDragging = true;
+      }
     });
     this.transformControls.addEventListener('objectChange', () => {
       if (!this.selectedEntityId) return;
-      const obj = this.entityObjects.get(this.selectedEntityId);
+      const obj = this.selectableObjects.get(this.selectedEntityId);
       if (!obj) return;
       this.selectionBox?.update();
-      const nextTransform: EcsTransform = {
-        position: [
-          Math.round(obj.position.x * 100) / 100,
-          Math.round(obj.position.y * 100) / 100,
-          Math.round(obj.position.z * 100) / 100,
-        ],
-        rotationDeg: [
-          Math.round(obj.rotation.x * RAD2DEG * 10) / 10,
-          Math.round(obj.rotation.y * RAD2DEG * 10) / 10,
-          Math.round(obj.rotation.z * RAD2DEG * 10) / 10,
-        ],
-        scale: [
-          Math.round(obj.scale.x * 1000) / 1000,
-          Math.round(obj.scale.y * 1000) / 1000,
-          Math.round(obj.scale.z * 1000) / 1000,
-        ],
-      };
+      const nextTransform = this.readObjectTransform(obj);
       const def = this.entityDefs.get(this.selectedEntityId);
-      if (def) def.transform = nextTransform;
+      if (def) {
+        def.transform = nextTransform;
+      } else if (this.currentDoc) {
+        this.currentDoc.nodeOverrides = {
+          ...(this.currentDoc.nodeOverrides ?? {}),
+          [this.selectedEntityId]: nextTransform,
+        };
+      }
       this.callbacks.onEntityTransformChanged(this.selectedEntityId, nextTransform);
     });
     this.scene.add(this.transformControls.getHelper());
@@ -272,13 +272,17 @@ export class SceneEditorEngine {
     // Frame camera cleanly INSIDE each arena with unobstructed panoramic overview
     this.frameCurrentSceneCamera(doc.sceneId);
 
-    // Spawn every ECS entity from scene.json
+    // Spawn every ECS entity from scene.json (stream Hierarchy updates as baked scenes arrive!)
     for (const ent of doc.entities) {
       if (this.disposed || gen !== this.loadGeneration) return;
       await this.mountSceneEntity(ent, gen);
+      if (ent.category === 'baked') {
+        this.rebuildHierarchyTree();
+      }
     }
 
     if (this.disposed || gen !== this.loadGeneration) return;
+    this.rebuildHierarchyTree();
     this.applyLayerVisibility();
     if (this.materialMode !== 'lit') {
       this.debugViz.applyMaterialDebugMode(this.scene, this.materialMode);
@@ -292,6 +296,7 @@ export class SceneEditorEngine {
       this.currentDoc.entities.push(ent);
     }
     await this.mountSceneEntity(ent, this.loadGeneration);
+    this.rebuildHierarchyTree();
     this.applyLayerVisibility();
     this.selectEntity(ent.id);
     this.emitTelemetryNow();
@@ -301,15 +306,17 @@ export class SceneEditorEngine {
     if (this.selectedEntityId === entityId) {
       this.selectEntity(null);
     }
-    const obj = this.entityObjects.get(entityId);
+    const obj = this.selectableObjects.get(entityId);
     if (obj) {
-      this.sceneRoot.remove(obj);
+      obj.parent?.remove(obj);
       this.entityObjects.delete(entityId);
+      this.selectableObjects.delete(entityId);
     }
     this.entityDefs.delete(entityId);
     if (this.currentDoc) {
       this.currentDoc.entities = this.currentDoc.entities.filter((e) => e.id !== entityId);
     }
+    this.rebuildHierarchyTree();
     this.emitTelemetryNow();
   }
 
@@ -342,6 +349,7 @@ export class SceneEditorEngine {
 
     root.name = ent.name;
     root.userData.editorEntityId = ent.id;
+    root.userData.editorNodeId = ent.id;
     root.userData.editorCategory = ent.category;
     root.traverse((ch) => {
       ch.userData.editorEntityId = ent.id;
@@ -351,6 +359,96 @@ export class SceneEditorEngine {
 
     this.sceneRoot.add(root);
     this.entityObjects.set(ent.id, root);
+    this.selectableObjects.set(ent.id, root);
+
+    // Index EVERY individual child mesh/group inside loaded .glb baked scenes so users can click & edit EACH object!
+    if (ent.category === 'baked') {
+      const container =
+        root.children.length === 1 && root.children[0].children.length > 0
+          ? root.children[0]
+          : root;
+      let idx = 0;
+      for (const child of container.children) {
+        const cleanName = (child.name || `Mesh_${idx}`).replace(/[^\w\-. ]+/g, '_');
+        const subId = `${ent.id}::${cleanName}_${idx}`;
+        idx += 1;
+        child.userData.editorNodeId = subId;
+        child.userData.editorParentEntityId = ent.id;
+        child.userData.editorDisplayName = child.name || `SubObject ${idx}`;
+        child.traverse((desc) => {
+          desc.userData.editorNodeId = subId;
+          desc.userData.editorParentEntityId = ent.id;
+        });
+        this.selectableObjects.set(subId, child);
+        const override = this.currentDoc?.nodeOverrides?.[subId];
+        if (override) {
+          this.applyTransformToObject(child, override);
+        }
+      }
+    } else {
+      root.traverse((ch) => {
+        ch.userData.editorNodeId = ent.id;
+      });
+    }
+  }
+
+  private readObjectTransform(obj: THREE.Object3D): EcsTransform {
+    return {
+      position: [
+        Math.round(obj.position.x * 100) / 100,
+        Math.round(obj.position.y * 100) / 100,
+        Math.round(obj.position.z * 100) / 100,
+      ],
+      rotationDeg: [
+        Math.round(obj.rotation.x * RAD2DEG * 10) / 10,
+        Math.round(obj.rotation.y * RAD2DEG * 10) / 10,
+        Math.round(obj.rotation.z * RAD2DEG * 10) / 10,
+      ],
+      scale: [
+        Math.round(obj.scale.x * 1000) / 1000,
+        Math.round(obj.scale.y * 1000) / 1000,
+        Math.round(obj.scale.z * 1000) / 1000,
+      ],
+    };
+  }
+
+  private rebuildHierarchyTree(): void {
+    const doc = this.currentDoc;
+    if (!doc) {
+      this.hierarchyTree = [];
+      this.callbacks.onHierarchyChanged?.([]);
+      return;
+    }
+    const tree: SceneHierarchyNode[] = doc.entities.map((ent) => {
+      const children: SceneHierarchyNode[] = [];
+      if (ent.category === 'baked') {
+        for (const [nodeId, obj] of this.selectableObjects.entries()) {
+          if (nodeId !== ent.id && obj.userData.editorParentEntityId === ent.id) {
+            children.push({
+              id: nodeId,
+              name: String(obj.userData.editorDisplayName || obj.name || nodeId),
+              parentId: ent.id,
+              category: 'submesh',
+              isSubObject: true,
+              entityId: ent.id,
+              children: [],
+            });
+          }
+        }
+        children.sort((a, b) => a.name.localeCompare(b.name));
+      }
+      return {
+        id: ent.id,
+        name: ent.name,
+        parentId: null,
+        category: ent.category,
+        isSubObject: false,
+        entityId: ent.id,
+        children,
+      };
+    });
+    this.hierarchyTree = tree;
+    this.callbacks.onHierarchyChanged?.(tree);
   }
 
   private async loadAssetInstance(assetId: string): Promise<THREE.Object3D> {
@@ -476,12 +574,29 @@ export class SceneEditorEngine {
 
   public updateEntityTransform(entityId: string, t: EcsTransform): void {
     const def = this.entityDefs.get(entityId);
-    if (def) def.transform = t;
-    const obj = this.entityObjects.get(entityId);
+    if (def) {
+      def.transform = t;
+    } else if (this.currentDoc) {
+      this.currentDoc.nodeOverrides = {
+        ...(this.currentDoc.nodeOverrides ?? {}),
+        [entityId]: t,
+      };
+    }
+    const obj = this.selectableObjects.get(entityId);
     if (obj) {
       this.applyTransformToObject(obj, t);
       this.selectionBox?.update();
     }
+  }
+
+  public getNodeTransform(nodeId: string): EcsTransform | null {
+    const obj = this.selectableObjects.get(nodeId);
+    return obj ? this.readObjectTransform(obj) : null;
+  }
+
+  public setTransformSpace(space: 'world' | 'local'): void {
+    this.transformSpace = space;
+    this.transformControls.setSpace(space);
   }
 
   public selectEntity(entityId: string | null): void {
@@ -495,24 +610,27 @@ export class SceneEditorEngine {
     this.transformControls.getHelper().visible = false;
     this.transformControls.enabled = false;
 
+    let selectedTransform: EcsTransform | null = null;
     if (entityId && this.subView === 'scene') {
-      const obj = this.entityObjects.get(entityId);
+      const obj = this.selectableObjects.get(entityId);
       if (obj) {
         this.selectionBox = new THREE.BoxHelper(obj, 0x38bdf8);
         this.scene.add(this.selectionBox);
+        selectedTransform = this.readObjectTransform(obj);
         if (this.interactionMode === 'edit') {
           this.transformControls.attach(obj);
           this.transformControls.setMode(this.gizmoMode);
+          this.transformControls.setSpace(this.transformSpace);
           this.transformControls.getHelper().visible = true;
           this.transformControls.enabled = true;
         }
       }
     }
-    this.callbacks.onSelectEntity(entityId);
+    this.callbacks.onSelectEntity(entityId, selectedTransform);
   }
 
   public focusEntity(entityId: string): void {
-    const obj = this.entityObjects.get(entityId);
+    const obj = this.selectableObjects.get(entityId);
     if (!obj) return;
     const box = new THREE.Box3().setFromObject(obj);
     const center = box.isEmpty() ? obj.position.clone() : box.getCenter(new THREE.Vector3());
@@ -742,7 +860,9 @@ export class SceneEditorEngine {
       this.sceneRoot.remove(obj);
     }
     this.entityObjects.clear();
+    this.selectableObjects.clear();
     this.entityDefs.clear();
+    this.hierarchyTree = [];
   }
 
   private applyCameraEuler(): void {
@@ -856,6 +976,7 @@ export class SceneEditorEngine {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (e.target !== this.renderer.domElement) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.lastPointer = { x: e.clientX, y: e.clientY };
     if (e.button === 2 || e.button === 1 || (e.button === 0 && !this.transformControls.dragging)) {
@@ -876,7 +997,17 @@ export class SceneEditorEngine {
   private onPointerUp = (e: PointerEvent): void => {
     const moved = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
     this.draggingLook = false;
-    if (e.button === 0 && moved < 6 && this.subView === 'scene' && !this.transformControls.dragging) {
+    if (this.gizmoWasDragging) {
+      this.gizmoWasDragging = false;
+      return;
+    }
+    if (
+      e.target === this.renderer.domElement &&
+      e.button === 0 &&
+      moved < 5 &&
+      this.subView === 'scene' &&
+      !this.transformControls.dragging
+    ) {
       this.pickEntityAt(e.clientX, e.clientY);
     }
   };
@@ -890,25 +1021,44 @@ export class SceneEditorEngine {
     e.preventDefault();
   };
 
-  private pickEntityAt(clientX: number, clientY: number): void {
+  public pickEntityAt(clientX: number, clientY: number): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return null;
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const targets = Array.from(this.entityObjects.values()).filter((o) => o.visible);
-    const hits = this.raycaster.intersectObjects(targets, true);
-    for (const hit of hits) {
-      let cur: THREE.Object3D | null = hit.object;
-      while (cur) {
-        const eid = cur.userData.editorEntityId as string | undefined;
-        if (eid) {
-          this.selectEntity(eid);
-          return;
-        }
-        cur = cur.parent;
-      }
+    const foregroundTargets: THREE.Object3D[] = [];
+    const bakedTargets: THREE.Object3D[] = [];
+    for (const [id, obj] of this.entityObjects.entries()) {
+      if (!obj.visible) continue;
+      const def = this.entityDefs.get(id);
+      if (def?.category === 'baked') bakedTargets.push(obj);
+      else foregroundTargets.push(obj);
     }
+
+    const pickFromList = (list: THREE.Object3D[]): string | null => {
+      if (list.length === 0) return null;
+      const hits = this.raycaster.intersectObjects(list, true);
+      for (const hit of hits) {
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur) {
+          const nid = cur.userData.editorNodeId as string | undefined;
+          if (nid && this.selectableObjects.has(nid)) {
+            this.selectEntity(nid);
+            return nid;
+          }
+          cur = cur.parent;
+        }
+      }
+      return null;
+    };
+
+    return pickFromList(foregroundTargets) ?? pickFromList(bakedTargets);
+  }
+
+  public getHierarchyTree(): SceneHierarchyNode[] {
+    return this.hierarchyTree;
   }
 
   private bindEvents(): void {

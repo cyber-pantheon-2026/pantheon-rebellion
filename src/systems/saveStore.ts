@@ -1,7 +1,9 @@
+import { GRAPHICS_PRESET_TABLE } from '../data/graphicsPresets';
 import { MAIN_RESCUE_HEROES, STYLE_ORDER } from '../data/gameData';
 import type {
   DifficultyId,
   GameSettings,
+  GraphicsPresetId,
   GraphicsQuality,
   HeroId,
   Locale,
@@ -18,12 +20,22 @@ const DRIVE_CLIENT_ID = '510784628492-5n4f0m8v3q6k1b9d2h7p4r8t6w1y3z5a.apps.goog
 export function createDefaultSettings(): GameSettings {
   return {
     showTutorials: true,
+    cameraSensitivity: 1.0,
     invertCameraX: false,
     invertCameraY: false,
+    autoLockAssist: true,
+    showDamageNumbers: true,
+    uiScale: 1.0,
+    showFpsCounter: false,
+    graphicsPreset: 'medium',
+    quality: 'medium',
+    ...GRAPHICS_PRESET_TABLE.medium,
     gamma: 1.0,
+    masterVolume: 1.0,
     bgmVolume: 0.65,
     sfxVolume: 0.82,
-    quality: 'medium',
+    voiceVolume: 0.85,
+    audioMuted: false,
   };
 }
 
@@ -68,6 +80,13 @@ function normalizeDifficulty(d: unknown): DifficultyId {
   return 'normal';
 }
 
+function normalizePreset(p: unknown): GraphicsPresetId {
+  if (p === 'lowest' || p === 'low' || p === 'medium' || p === 'high' || p === 'ultra' || p === 'custom') {
+    return p;
+  }
+  return 'medium';
+}
+
 function normalizeQuality(q: unknown): GraphicsQuality {
   if (q === 'low' || q === 'medium' || q === 'high') return q;
   return 'medium';
@@ -88,6 +107,7 @@ export function loadSaveStore(): SaveStoreState {
     const settings: GameSettings = {
       ...createDefaultSettings(),
       ...(parsed.settings ?? {}),
+      graphicsPreset: normalizePreset(parsed.settings?.graphicsPreset),
       quality: normalizeQuality(parsed.settings?.quality),
     };
     const slots: Record<1 | 2 | 3, SaveSlotData> = {

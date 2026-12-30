@@ -123,6 +123,16 @@ export interface SceneBoundaryCircle {
   kind: 'wall' | 'platform' | 'perimeter';
 }
 
+export interface SceneHierarchyNode {
+  id: string;
+  name: string;
+  parentId: string | null;
+  category: SceneEntityCategory | 'submesh';
+  isSubObject: boolean;
+  entityId: string;
+  children: SceneHierarchyNode[];
+}
+
 export interface SceneDocument {
   schema_version: '1.0.0';
   sceneId: string;
@@ -135,6 +145,8 @@ export interface SceneDocument {
   volumetricColorHex: string;
   volumetricDir: [number, number, number];
   entities: SceneEntityDef[];
+  /** Live transform overrides for individual sub-objects inside loaded .glb scenes */
+  nodeOverrides?: Record<string, EcsTransform>;
   colliders: {
     boxes: SceneBoundaryBox[];
     circles: SceneBoundaryCircle[];
