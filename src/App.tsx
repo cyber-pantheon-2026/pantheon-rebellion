@@ -531,7 +531,7 @@ export const App: React.FC = () => {
                   data-testid="title-start-game-btn"
                 >
                   <span className="dmc-nav-chevron" aria-hidden="true">
-                    {titleFocusIdx === 0 ? '▶' : ''}
+                    {titleFocusIdx === 0 ? '✦' : '◇'}
                   </span>
                   <span>{pickText(UI_TEXT.titleStartGame, locale)}</span>
                 </button>
@@ -547,7 +547,7 @@ export const App: React.FC = () => {
                     data-testid="title-editor-btn"
                   >
                     <span className="dmc-nav-chevron" aria-hidden="true">
-                      {titleFocusIdx === 1 ? '▶' : ''}
+                      {titleFocusIdx === 1 ? '✦' : '◇'}
                     </span>
                     <span>
                       {locale === 'zh-TW'
@@ -569,7 +569,7 @@ export const App: React.FC = () => {
                   data-testid="title-options-btn"
                 >
                   <span className="dmc-nav-chevron" aria-hidden="true">
-                    {titleFocusIdx === (isDesktopPc ? 2 : 1) ? '▶' : ''}
+                    {titleFocusIdx === (isDesktopPc ? 2 : 1) ? '✦' : '◇'}
                   </span>
                   <span>{pickText(UI_TEXT.titleOptions, locale)}</span>
                 </button>

@@ -489,7 +489,10 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                   onClick={onResume}
                   data-testid="pause-continue-btn"
                 >
-                  {pickText(UI_TEXT.pauseContinue, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {pauseFocusIdx === 0 ? '✦' : '◇'}
+                  </span>
+                  <span>{pickText(UI_TEXT.pauseContinue, locale)}</span>
                 </button>
                 <button
                   type="button"
@@ -498,7 +501,10 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                   onClick={onCheckpoint}
                   data-testid="pause-checkpoint-btn"
                 >
-                  {pickText(UI_TEXT.pauseCheckpoint, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {pauseFocusIdx === 1 ? '✦' : '◇'}
+                  </span>
+                  <span>{pickText(UI_TEXT.pauseCheckpoint, locale)}</span>
                 </button>
                 <button
                   type="button"
@@ -507,7 +513,10 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                   onClick={onRetry}
                   data-testid="pause-retry-btn"
                 >
-                  {pickText(UI_TEXT.pauseRetry, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {pauseFocusIdx === 2 ? '✦' : '◇'}
+                  </span>
+                  <span>{pickText(UI_TEXT.pauseRetry, locale)}</span>
                 </button>
                 <button
                   type="button"
@@ -516,9 +525,14 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                   onClick={hasMenuUnlocked ? onEnterMenu : onBackTitle}
                   data-testid="pause-quit-btn"
                 >
-                  {hasMenuUnlocked
-                    ? pickText(UI_TEXT.pauseQuitHub, locale)
-                    : pickText(UI_TEXT.pauseQuitTitle, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {pauseFocusIdx === 3 ? '✦' : '◇'}
+                  </span>
+                  <span>
+                    {hasMenuUnlocked
+                      ? pickText(UI_TEXT.pauseQuitHub, locale)
+                      : pickText(UI_TEXT.pauseQuitTitle, locale)}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -527,7 +541,10 @@ export const DmcHud: React.FC<DmcHudProps> = ({
                   onClick={onOpenOptions}
                   data-testid="pause-options-btn"
                 >
-                  {pickText(UI_TEXT.pauseOptions, locale)}
+                  <span className="dmc-nav-chevron" aria-hidden="true">
+                    {pauseFocusIdx === 4 ? '✦' : '◇'}
+                  </span>
+                  <span>{pickText(UI_TEXT.pauseOptions, locale)}</span>
                 </button>
               </nav>
             </div>

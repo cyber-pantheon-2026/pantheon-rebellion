@@ -2969,19 +2969,29 @@ export class RebellionStageEngine {
     this.activeHero = this.partnerHero;
     this.partnerHero = prev;
 
-    // Instant zero-allocation visibility flip + animation pose sync (all party rigs are preloaded & GPU-warmed!)
-    for (const [id, rig] of this.heroRigs.entries()) {
-      rig.root.visible = id === this.activeHero;
-    }
+    // Instant zero-allocation visibility flip + zero-T-pose AnimationMixer pre-tick (all party rigs are preloaded & GPU-warmed!)
     const incomingRig = this.heroRigs.get(this.activeHero);
     if (incomingRig) {
+      const idleAction = incomingRig.actions.Idle;
+      if (idleAction) {
+        idleAction.enabled = true;
+        idleAction.setEffectiveWeight(1);
+        if (!idleAction.isRunning()) idleAction.play();
+      }
       incomingRig.playAnim('Idle', true, 1.0);
-      incomingRig.update(0.001, this.elapsed, false, 0);
+      incomingRig.mixer?.update(0.016);
+      incomingRig.update(0.016, this.elapsed, false, 0);
+    }
+    for (const [id, rig] of this.heroRigs.entries()) {
+      rig.root.visible = id === this.activeHero;
     }
 
     rebellionAudio.play('tag');
     if (this.activeHero === 'gemini') {
       this.castGeminiAstralLightning(false);
+      // Advance casting animation 1 frame so Gemini never shows a T-pose transition frame on swap-in!
+      incomingRig?.mixer?.update(0.032);
+      incomingRig?.vrm?.springBoneManager?.update(0.016);
     } else {
       this.triggerRibbonVfx(HEROES[this.activeHero].accentNum, 1.5, 0.15, true);
       this.applyStrike(4.5, 42, true, 'tag_burst', 26);
