@@ -265,6 +265,26 @@ class RebellionAudioEngine {
     this.setBgmState('none');
   }
 
+  /**
+   * Instantly mutes & pauses every BGM deck (zero fade tail) and prevents gesture unlock
+   * from restarting music until another mode explicitly requests a track.
+   */
+  public muteImmediateBgm(): void {
+    this.desiredTrack = 'none';
+    this.activeTrack = 'none';
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    for (const [kind, deck] of this.decks.entries()) {
+      this.deckVolumes.set(kind, 0);
+      deck.volume = 0;
+      if (!deck.paused) {
+        deck.pause();
+      }
+    }
+  }
+
   private startCrossfadeLoop(): void {
     if (typeof window === 'undefined' || this.fadeTimer !== null) return;
     this.lastFadeTick = performance.now();

@@ -47,6 +47,7 @@ declare global {
       getStore: () => SaveStoreState;
       getCacheStats: () => AssetCacheStats;
       getLoadedSfxCount: () => number;
+      getBgmState: () => string;
       stage: () => StageEngineDebugApi | null;
     };
   }
@@ -142,7 +143,9 @@ export const App: React.FC = () => {
   }, [settings]);
 
   useEffect(() => {
-    if (mode === 'title' || mode === 'menu') {
+    if (mode === 'editor') {
+      rebellionAudio.muteImmediateBgm();
+    } else if (mode === 'title' || mode === 'menu') {
       rebellionAudio.setBgmState('lobby');
     }
   }, [mode]);
@@ -274,13 +277,25 @@ export const App: React.FC = () => {
     });
 
     let hideTimer: number | null = null;
+    // Stage 1 initial run (before rescuing Gemini) starts strictly solo with DeepSeek ONLY!
+    const isInitialStage1Solo =
+      activeStageId === 'plaza' && !slot.clearedStages.includes('plaza');
+    const effectivePrimary: HeroId = isInitialStage1Solo ? 'deepseek' : slot.tagPrimary;
+    const effectivePartner: HeroId | null =
+      !isInitialStage1Solo &&
+      slot.tagSecondary &&
+      slot.tagSecondary !== effectivePrimary &&
+      slot.unlockedHeroes.includes(slot.tagSecondary)
+        ? slot.tagSecondary
+        : null;
+
     const engine = new RebellionStageEngine(
       host,
       activeStageId,
       slot.difficulty,
       curStore.settings,
-      slot.tagPrimary,
-      slot.tagSecondary,
+      effectivePrimary,
+      effectivePartner,
       playIntroOnLaunch,
       {
         onHudUpdate: (snap) => setHud(snap),
@@ -425,6 +440,7 @@ export const App: React.FC = () => {
             setTitleSubView('start');
           } else if (isDesktopPc && titleFocusIdx === 1) {
             rebellionAudio.play('click');
+            rebellionAudio.muteImmediateBgm();
             setMode('editor');
           } else {
             rebellionAudio.play('click');
@@ -468,6 +484,7 @@ export const App: React.FC = () => {
       getStore: () => storeRef.current,
       getCacheStats: () => getAssetCacheStats(),
       getLoadedSfxCount: () => rebellionAudio.getLoadedSfxCount(),
+      getBgmState: () => rebellionAudio.getCurrentBgmState(),
       stage: () => stageEngineRef.current?.getDebugApi() ?? null,
     };
     return () => {
@@ -542,6 +559,7 @@ export const App: React.FC = () => {
                     onMouseEnter={() => setTitleFocusIdx(1)}
                     onClick={() => {
                       rebellionAudio.play('click');
+                      rebellionAudio.muteImmediateBgm();
                       setMode('editor');
                     }}
                     data-testid="title-editor-btn"

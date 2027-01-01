@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MaterialDebugMode } from '../types/game';
+import { RENDER_LAYERS } from './renderLayers';
 
 export interface DebugCircleCollider {
   x: number;
@@ -273,7 +274,9 @@ export class UnityDebugVisualizer {
     }
     if (mode === 'lit') return;
 
-    const normalMat = new THREE.MeshNormalMaterial();
+    const normalMat = new THREE.MeshNormalMaterial({
+      side: THREE.DoubleSide,
+    });
     const wireMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       wireframe: true,
@@ -287,26 +290,44 @@ export class UnityDebugVisualizer {
       metalness: 0.96,
       roughness: 0.06,
       envMapIntensity: 1.5,
+      side: THREE.DoubleSide,
     });
     this.tempDebugMaterials.push(normalMat, wireMat, uvCheckerMat, chromeMat);
 
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
+      // Never override sky dome, reflection debug sphere, wind grass, VFX, or Editor Gizmo/Helper layers!
       if (
         obj.name === 'Sunset_Sky_Dome' ||
         obj.name === 'Debug_ReflectionProbe_Sphere' ||
-        obj.name === 'Outer_Hills_WindGrass'
+        obj.name === 'Outer_Hills_WindGrass' ||
+        obj.layers.isEnabled(RENDER_LAYERS.EDITOR_GIZMO_DEBUG) ||
+        obj.layers.isEnabled(RENDER_LAYERS.VFX_TRANSPARENT) ||
+        obj.layers.isEnabled(RENDER_LAYERS.SKY_BACKDROP)
       ) {
         return;
       }
-      // Skip Debug Overlay meshes themselves
+      // Skip Debug Overlay, TransformControls Gizmos, and three.quarks BatchedRenderer subtrees!
+      // Replacing TransformControls handle materials with MeshNormalMaterial removes `.color`,
+      // which crashes TransformControlsGizmo.updateMatrixWorld (`color.clone()`) every frame!
       let cur: THREE.Object3D | null = obj;
       while (cur) {
-        if (cur === this.root) return;
+        if (
+          cur === this.root ||
+          cur.userData?.__skipMaterialDebug === true ||
+          cur.type === 'TransformControlsGizmo' ||
+          cur.type === 'TransformControlsPlane' ||
+          cur.type === 'TransformControlsRoot' ||
+          cur.name === 'ThreeQuarks_BatchedRenderer' ||
+          cur.name === 'Editor_Center_Pivot_Proxy'
+        ) {
+          return;
+        }
         cur = cur.parent;
       }
 
       const orig = obj.material;
+      if (!orig) return;
       // Never override transient additive / translucent VFX ribbons, water, or energy barriers!
       const checkMat = Array.isArray(orig) ? orig[0] : orig;
       if (
@@ -318,14 +339,18 @@ export class UnityDebugVisualizer {
       }
       this.savedMaterials.set(obj, orig);
 
+      const assignMat = (replacement: THREE.Material) => {
+        obj.material = Array.isArray(orig) ? orig.map(() => replacement) : replacement;
+      };
+
       if (mode === 'normal') {
-        obj.material = normalMat;
+        assignMat(normalMat);
       } else if (mode === 'wireframe') {
-        obj.material = wireMat;
+        assignMat(wireMat);
       } else if (mode === 'uv_checker') {
-        obj.material = uvCheckerMat;
+        assignMat(uvCheckerMat);
       } else if (mode === 'reflection') {
-        obj.material = chromeMat;
+        assignMat(chromeMat);
       } else if (mode === 'albedo') {
         const toAlbedo = (m: THREE.Material): THREE.Material => {
           const std = m as THREE.MeshStandardMaterial;

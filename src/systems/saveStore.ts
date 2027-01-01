@@ -39,10 +39,17 @@ export function createDefaultSettings(): GameSettings {
   };
 }
 
-const V3_STARTER_HEROES: HeroId[] = ['deepseek', 'gemini', 'chatgpt'];
-
-function withV3PlayableHeroes(list?: HeroId[]): HeroId[] {
-  return Array.from(new Set<HeroId>([...V3_STARTER_HEROES, ...(list ?? [])]));
+function normalizeUnlockedHeroes(list?: HeroId[], clearedStages?: StageId[]): HeroId[] {
+  const cleared = clearedStages ?? [];
+  const base: HeroId[] = ['deepseek'];
+  // Only unlock Gemini once Stage 1 (plaza) has been cleared, or preserve genuinely unlocked heroes after Stage 1!
+  if (cleared.includes('plaza')) {
+    for (const h of list ?? []) {
+      if (!base.includes(h)) base.push(h);
+    }
+    if (!base.includes('gemini')) base.push('gemini');
+  }
+  return base;
 }
 
 export function createEmptySlot(slotId: 1 | 2 | 3, difficulty: DifficultyId = 'normal'): SaveSlotData {
@@ -52,9 +59,9 @@ export function createEmptySlot(slotId: 1 | 2 | 3, difficulty: DifficultyId = 'n
     introSeen: false,
     difficulty,
     clearedStages: [],
-    unlockedHeroes: [...V3_STARTER_HEROES],
+    unlockedHeroes: ['deepseek'],
     tagPrimary: 'deepseek',
-    tagSecondary: 'gemini',
+    tagSecondary: null,
     redOrbs: 0,
     bestStyleByStage: {},
     updatedAt: Date.now(),
@@ -110,28 +117,35 @@ export function loadSaveStore(): SaveStoreState {
       graphicsPreset: normalizePreset(parsed.settings?.graphicsPreset),
       quality: normalizeQuality(parsed.settings?.quality),
     };
+    const hydrateSlot = (slotId: 1 | 2 | 3): SaveSlotData => {
+      const rawSlot = parsed.slots?.[slotId];
+      const clearedStages = Array.isArray(rawSlot?.clearedStages) ? rawSlot.clearedStages : [];
+      const unlockedHeroes = normalizeUnlockedHeroes(rawSlot?.unlockedHeroes, clearedStages);
+      const tagPrimary: HeroId =
+        rawSlot?.tagPrimary && unlockedHeroes.includes(rawSlot.tagPrimary)
+          ? rawSlot.tagPrimary
+          : 'deepseek';
+      const tagSecondary: HeroId | null =
+        rawSlot?.tagSecondary &&
+        rawSlot.tagSecondary !== tagPrimary &&
+        unlockedHeroes.includes(rawSlot.tagSecondary)
+          ? rawSlot.tagSecondary
+          : null;
+      return {
+        ...createEmptySlot(slotId),
+        ...(rawSlot ?? {}),
+        slotId,
+        clearedStages,
+        unlockedHeroes,
+        tagPrimary,
+        tagSecondary,
+        difficulty: normalizeDifficulty(rawSlot?.difficulty),
+      };
+    };
     const slots: Record<1 | 2 | 3, SaveSlotData> = {
-      1: {
-        ...createEmptySlot(1),
-        ...(parsed.slots?.[1] ?? {}),
-        slotId: 1,
-        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[1]?.unlockedHeroes),
-        difficulty: normalizeDifficulty(parsed.slots?.[1]?.difficulty),
-      },
-      2: {
-        ...createEmptySlot(2),
-        ...(parsed.slots?.[2] ?? {}),
-        slotId: 2,
-        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[2]?.unlockedHeroes),
-        difficulty: normalizeDifficulty(parsed.slots?.[2]?.difficulty),
-      },
-      3: {
-        ...createEmptySlot(3),
-        ...(parsed.slots?.[3] ?? {}),
-        slotId: 3,
-        unlockedHeroes: withV3PlayableHeroes(parsed.slots?.[3]?.unlockedHeroes),
-        difficulty: normalizeDifficulty(parsed.slots?.[3]?.difficulty),
-      },
+      1: hydrateSlot(1),
+      2: hydrateSlot(2),
+      3: hydrateSlot(3),
     };
     return { ...base, activeSlot, locale, settings, slots };
   } catch {

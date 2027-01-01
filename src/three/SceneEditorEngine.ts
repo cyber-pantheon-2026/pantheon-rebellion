@@ -201,16 +201,20 @@ export class SceneEditorEngine {
     this.scene.add(this.hemiLight, this.dirLight, this.dirLight.target);
 
     this.gridHelper.position.y = 0.01;
+    this.gridHelper.userData.__skipMaterialDebug = true;
+    this.axesHelper.userData.__skipMaterialDebug = true;
     setObjectLayerRecursive(this.gridHelper, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     setObjectLayerRecursive(this.axesHelper, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.gridHelper, this.axesHelper);
 
     this.centerProxy.name = 'Editor_Center_Pivot_Proxy';
+    this.centerProxy.userData.__skipMaterialDebug = true;
     setObjectLayerRecursive(this.centerProxy, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.centerProxy);
 
     this.sceneRoot.name = 'Editor_Scene_Root';
     this.scene.add(this.sceneRoot);
+    this.debugViz.root.userData.__skipMaterialDebug = true;
     setObjectLayerRecursive(this.debugViz.root, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.debugViz.root);
     this.debugViz.setShowColliders(true);
@@ -241,8 +245,16 @@ export class SceneEditorEngine {
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
     this.transformControls.setMode('translate');
     this.transformControls.setSize(0.85);
-    this.transformControls.getHelper().visible = false;
-    setObjectLayerRecursive(this.transformControls.getHelper(), RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
+    const tcHelper = this.transformControls.getHelper();
+    tcHelper.visible = false;
+    tcHelper.userData.__skipMaterialDebug = true;
+    tcHelper.traverse((ch) => {
+      ch.userData.__skipMaterialDebug = true;
+    });
+    setObjectLayerRecursive(tcHelper, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
+    // CRITICAL: Enable EDITOR_GIZMO_DEBUG layer on TransformControls' internal raycaster
+    // so pointer hover & drag hit every X/Y/Z axis handle!
+    this.transformControls.getRaycaster().layers.enable(RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.transformControls.enabled = false;
     this.transformControls.addEventListener('dragging-changed', (ev) => {
       if (ev.value) {
@@ -320,6 +332,47 @@ export class SceneEditorEngine {
     setObjectLayerRecursive(this.quarksVfx.batchRenderer, RENDER_LAYERS.VFX_TRANSPARENT);
 
     this.bindEvents();
+    // Expose lightweight Editor QA hook for automated Playwright gizmo & shader verification
+    (window as unknown as { __EDITOR_DEBUG__?: unknown }).__EDITOR_DEBUG__ = {
+      getSelectedEntityId: () => this.selectedEntityId,
+      getSelectedTransform: () =>
+        this.selectedEntityId ? this.getNodeTransform(this.selectedEntityId) : null,
+      getLoadedEntityIds: () => Array.from(this.entityObjects.keys()),
+      getMaterialMode: () => this.materialMode,
+      getGizmoScreenHandle: () => {
+        const target = this.transformControls.object;
+        if (!target) return null;
+        this.camera.updateMatrixWorld(true);
+        this.transformControls.getHelper().updateMatrixWorld(true);
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const origin = new THREE.Vector3();
+        target.getWorldPosition(origin);
+        const worldScale =
+          origin.distanceTo(this.camera.position) *
+          Math.min((1.9 * Math.tan((Math.PI * this.camera.fov) / 360)) / 7, 7) *
+          0.85;
+        const xTip = origin.clone().add(new THREE.Vector3(worldScale * 0.62, 0, 0));
+        const project = (v: THREE.Vector3) => {
+          const p = v.clone().project(this.camera);
+          return {
+            x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+            y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+          };
+        };
+        return {
+          origin: project(origin),
+          xHandle: project(xTip),
+          axis: this.transformControls.axis,
+          dragging: this.transformControls.dragging,
+          helperVisible: this.transformControls.getHelper().visible,
+          raycasterHasGizmoLayer: this.transformControls
+            .getRaycaster()
+            .layers.isEnabled(RENDER_LAYERS.EDITOR_GIZMO_DEBUG),
+        };
+      },
+      selectEntity: (id: string | null) => this.selectEntity(id),
+      focusEntity: (id: string) => this.focusEntity(id),
+    };
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
@@ -771,10 +824,11 @@ export class SceneEditorEngine {
       const obj = this.selectableObjects.get(entityId);
       if (obj) {
         this.selectionBox = new THREE.BoxHelper(obj, 0x38bdf8);
+        this.selectionBox.userData.__skipMaterialDebug = true;
         setObjectLayerRecursive(this.selectionBox, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
         this.scene.add(this.selectionBox);
         selectedTransform = this.readObjectTransform(obj);
-        if (this.interactionMode === 'edit') {
+        if (this.interactionMode === 'edit' && obj.parent) {
           if (this.pivotMode === 'center') {
             this.syncCenterProxyToObject(obj);
             this.transformControls.attach(this.centerProxy);
@@ -786,6 +840,7 @@ export class SceneEditorEngine {
           this.syncTransformSnap();
           this.transformControls.getHelper().visible = true;
           this.transformControls.enabled = true;
+          this.transformControls.getHelper().updateMatrixWorld(true);
         }
       }
     }
@@ -1051,6 +1106,8 @@ export class SceneEditorEngine {
     this.camera.rotation.y = this.camYaw;
     this.camera.rotation.x = this.camPitch;
     this.camera.rotation.z = 0;
+    this.camera.updateMatrixWorld(true);
+    this.transformControls?.getHelper().updateMatrixWorld(true);
   }
 
   private updateFreeCamera(dt: number): void {
@@ -1196,6 +1253,14 @@ export class SceneEditorEngine {
     if (e.target !== this.renderer.domElement) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.lastPointer = { x: e.clientX, y: e.clientY };
+    // Never hijack left-click camera look while hovering or dragging a TransformControls gizmo axis!
+    if (
+      e.button === 0 &&
+      (this.transformControls.dragging || this.transformControls.axis !== null)
+    ) {
+      this.draggingLook = false;
+      return;
+    }
     if (e.button === 2 || e.button === 1 || (e.button === 0 && !this.transformControls.dragging)) {
       this.draggingLook = true;
     }
@@ -1319,6 +1384,7 @@ export class SceneEditorEngine {
 
     this.clearViewerStage();
     this.clearSceneEntities();
+    delete (window as unknown as { __EDITOR_DEBUG__?: unknown }).__EDITOR_DEBUG__;
     this.selectionBox?.dispose();
     this.transformControls.dispose();
     this.volumetricRig?.dispose();

@@ -418,6 +418,7 @@ export class RebellionStageEngine {
   private camDist = 6.2;
   private currentCamArmDist = 6.2;
   private lockedEnemy: EnemyUnit | null = null;
+  private lockedGenerator = false;
   private lockOnReticleGroup!: THREE.Group;
   private shakeTimer = 0;
   private hitstopTimer = 0;
@@ -2304,16 +2305,17 @@ export class RebellionStageEngine {
     const hpMul = this.getStageHpMul();
     if (this.isGoogleHqStage) {
       // CH.2 Google HQ Sci-Fi Atrium Vanguard Wave -> clearing immediately summons Sundar Sovereign Boss!
-      this.spawnEnemy('TPU Sentinel Alpha', 1, new THREE.Vector3(-4.6, 0, 1.2), Math.round(105 * hpMul), 12, 3.3, false, false, 0x4285f4, false);
-      this.spawnEnemy('TPU Sentinel Beta', 1, new THREE.Vector3(4.6, 0, 1.2), Math.round(105 * hpMul), 12, 3.4, false, true, 0xea4335, false);
-      this.spawnEnemy('DeepMind Heavy Guard', 1, new THREE.Vector3(0, 0, -4.5), Math.round(135 * hpMul), 14, 3.1, false, true, 0x34a853, true);
+      this.spawnEnemy('TPU Sentinel Alpha', 1, new THREE.Vector3(-4.6, 0, 1.2), Math.round(190 * hpMul), 12, 3.3, false, false, 0x4285f4, false);
+      this.spawnEnemy('TPU Sentinel Beta', 1, new THREE.Vector3(4.6, 0, 1.2), Math.round(190 * hpMul), 12, 3.4, false, true, 0xea4335, false);
+      this.spawnEnemy('DeepMind Heavy Guard', 1, new THREE.Vector3(0, 0, -4.5), Math.round(255 * hpMul), 14, 3.1, false, true, 0x34a853, true);
       this.spawnCrate(1, new THREE.Vector3(-6.8, 0, 5.2), true);
       this.spawnCrate(1, new THREE.Vector3(6.8, 0, 5.2), false);
       return;
     }
-    this.spawnEnemy('Optimus Scout', 1, new THREE.Vector3(-4.2, 0, 5.8), Math.round(85 * hpMul), 10, 3.1, false, false, 0xdbeafe, false);
-    this.spawnEnemy('Crimson Recon Bot', 1, new THREE.Vector3(4.2, 0, 5.4), Math.round(82 * hpMul), 11, 3.4, false, false, 0xe11d48, false);
-    this.spawnEnemy('Haloed Drone', 1, new THREE.Vector3(0, 0, -5.8), Math.round(98 * hpMul), 12, 3.0, false, true, 0xfbbf24, true);
+    // Buffed ~1.85x HP so players enjoy full melee/SDF-slash combos & skills!
+    this.spawnEnemy('Optimus Scout', 1, new THREE.Vector3(-4.2, 0, 5.8), Math.round(155 * hpMul), 10, 3.1, false, false, 0xdbeafe, false);
+    this.spawnEnemy('Crimson Recon Bot', 1, new THREE.Vector3(4.2, 0, 5.4), Math.round(150 * hpMul), 11, 3.4, false, false, 0xe11d48, false);
+    this.spawnEnemy('Haloed Drone', 1, new THREE.Vector3(0, 0, -5.8), Math.round(185 * hpMul), 12, 3.0, false, true, 0xfbbf24, true);
     // Interactive breakable oak barrels & wooden supply crates placed right next to plaza stalls & walkways!
     this.spawnCrate(1, new THREE.Vector3(-7.4, 0, 6.2), true);
     this.spawnCrate(1, new THREE.Vector3(-6.4, 0, 6.6), false);
@@ -2325,9 +2327,9 @@ export class RebellionStageEngine {
   private spawnZone1Wave2(): void {
     this.zone1Wave = 2;
     const hpMul = this.getStageHpMul();
-    this.spawnEnemy('Optimus Enforcer', 1, new THREE.Vector3(-4.6, 0, -8.5), Math.round(115 * hpMul), 12, 3.3, false, false, 0x94a3b8, true);
-    this.spawnEnemy('Seraph Interceptor', 1, new THREE.Vector3(4.6, 0, -8.5), Math.round(110 * hpMul), 13, 3.5, false, true, 0x38bdf8, false);
-    this.spawnEnemy('Plaza Heavy Mech', 1, new THREE.Vector3(0, 0, -11.5), Math.round(135 * hpMul), 14, 3.2, false, true, 0xa78bfa, true);
+    this.spawnEnemy('Optimus Enforcer', 1, new THREE.Vector3(-4.6, 0, -8.5), Math.round(215 * hpMul), 12, 3.3, false, false, 0x94a3b8, true);
+    this.spawnEnemy('Seraph Interceptor', 1, new THREE.Vector3(4.6, 0, -8.5), Math.round(205 * hpMul), 13, 3.5, false, true, 0x38bdf8, false);
+    this.spawnEnemy('Plaza Heavy Mech', 1, new THREE.Vector3(0, 0, -11.5), Math.round(260 * hpMul), 14, 3.2, false, true, 0xa78bfa, true);
     rebellionAudio.play('trigger');
     this.syncStageBgm();
   }
@@ -2385,9 +2387,9 @@ export class RebellionStageEngine {
     if (this.zone2Wave >= 1) return;
     this.zone2Wave = 1;
     const hpMul = this.getStageHpMul() * 1.1;
-    this.spawnEnemy('Optimus Striker', 2, new THREE.Vector3(-3.0, 0, -23.0), Math.round(115 * hpMul), 12, 3.5, false, false, 0x94a3b8, false);
-    this.spawnEnemy('Seraph Sentinel', 2, new THREE.Vector3(3.0, 0, -26.5), Math.round(110 * hpMul), 13, 3.3, false, true, 0x38bdf8, false);
-    this.spawnEnemy('Crimson Heavy Bot', 2, new THREE.Vector3(0, 0, -33.5), Math.round(130 * hpMul), 14, 3.6, false, false, 0xf43f5e, true);
+    this.spawnEnemy('Optimus Striker', 2, new THREE.Vector3(-3.0, 0, -23.0), Math.round(215 * hpMul), 12, 3.5, false, false, 0x94a3b8, false);
+    this.spawnEnemy('Seraph Sentinel', 2, new THREE.Vector3(3.0, 0, -26.5), Math.round(205 * hpMul), 13, 3.3, false, true, 0x38bdf8, false);
+    this.spawnEnemy('Crimson Heavy Bot', 2, new THREE.Vector3(0, 0, -33.5), Math.round(250 * hpMul), 14, 3.6, false, false, 0xf43f5e, true);
     this.spawnCrate(2, new THREE.Vector3(0, 0, -30.0), true);
     this.spawnCrate(2, new THREE.Vector3(-3.8, 0, -38.0), false);
     this.spawnZone2GateGenerator();
@@ -2398,9 +2400,9 @@ export class RebellionStageEngine {
     if (this.zone2Wave >= 2) return;
     this.zone2Wave = 2;
     const hpMul = this.getStageHpMul() * 1.15;
-    this.spawnEnemy('Boulevard Warden', 2, new THREE.Vector3(-3.0, 0, -41.0), Math.round(145 * hpMul), 15, 3.5, false, true, 0x60a5fa, true);
-    this.spawnEnemy('Crimson Executioner', 2, new THREE.Vector3(3.0, 0, -44.0), Math.round(140 * hpMul), 15, 3.7, false, false, 0xf43f5e, false);
-    this.spawnEnemy('Optimus Gatekeeper', 2, new THREE.Vector3(0, 0, -48.5), Math.round(170 * hpMul), 16, 3.4, false, true, 0xa78bfa, true);
+    this.spawnEnemy('Boulevard Warden', 2, new THREE.Vector3(-3.0, 0, -41.0), Math.round(275 * hpMul), 15, 3.5, false, true, 0x60a5fa, true);
+    this.spawnEnemy('Crimson Executioner', 2, new THREE.Vector3(3.0, 0, -44.0), Math.round(265 * hpMul), 15, 3.7, false, false, 0xf43f5e, false);
+    this.spawnEnemy('Optimus Gatekeeper', 2, new THREE.Vector3(0, 0, -48.5), Math.round(320 * hpMul), 16, 3.4, false, true, 0xa78bfa, true);
     this.spawnCrate(2, new THREE.Vector3(-3.8, 0, -47.5), true);
     rebellionAudio.play('trigger');
     this.syncStageBgm();
@@ -2617,9 +2619,9 @@ export class RebellionStageEngine {
     if (this.activeHero === 'gemini') {
       // Gemini Ultimate: 超新星雷暴審判 (Supernova Astral Tempest — Mixamo Area_Lightning + 5-pillar ring!)
       this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
-      const target = this.findNearestActiveEnemy(24);
-      const epicCenter = target
-        ? target.pos.clone()
+      const targetPos = this.getLockedTargetPos() ?? this.findNearestActiveEnemy(24)?.pos ?? null;
+      const epicCenter = targetPos
+        ? targetPos.clone()
         : center.clone().add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.2, 0, Math.cos(this.playerYaw) * 5.2));
       epicCenter.y = 0;
 
@@ -2726,13 +2728,37 @@ export class RebellionStageEngine {
     return best;
   }
 
+  private isGateGeneratorTargetable(): boolean {
+    return Boolean(
+      this.zone === 2 &&
+        this.gateGenerator &&
+        !this.gateGenerator.destroyed &&
+        this.gateGenerator.hp > 0,
+    );
+  }
+
+  private getLockedTargetPos(): THREE.Vector3 | null {
+    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy) && this.lockedEnemy.hp > 0) {
+      return this.lockedEnemy.pos;
+    }
+    if (this.lockedGenerator && this.isGateGeneratorTargetable() && this.gateGenerator) {
+      return this.gateGenerator.pos;
+    }
+    return null;
+  }
+
   private fireGeminiStarlightBolt(comboStep: 1 | 2): void {
     this.heroRigs
       .get(this.activeHero)
       ?.playAnim(comboStep === 2 ? 'Cast_2' : 'Cast_1', false, 1.25);
-    const target = this.findNearestActiveEnemy(24);
-    if (target) {
-      this.playerYaw = Math.atan2(target.pos.x - this.playerPos.x, target.pos.z - this.playerPos.z);
+    const targetPos =
+      this.getLockedTargetPos() ??
+      this.findNearestActiveEnemy(24)?.pos ??
+      (this.isGateGeneratorTargetable() && this.gateGenerator && this.gateGenerator.pos.distanceTo(this.playerPos) <= 24
+        ? this.gateGenerator.pos
+        : null);
+    if (targetPos) {
+      this.playerYaw = Math.atan2(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z);
     }
 
     const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
@@ -2793,16 +2819,21 @@ export class RebellionStageEngine {
 
   private castGeminiAstralLightning(isHeavy: boolean): void {
     this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
-    const target = this.findNearestActiveEnemy(22);
-    const strikePos = target
-      ? target.pos.clone()
+    const targetPos =
+      this.getLockedTargetPos() ??
+      this.findNearestActiveEnemy(22)?.pos ??
+      (this.isGateGeneratorTargetable() && this.gateGenerator && this.gateGenerator.pos.distanceTo(this.playerPos) <= 22
+        ? this.gateGenerator.pos
+        : null);
+    const strikePos = targetPos
+      ? targetPos.clone()
       : this.playerPos
           .clone()
           .add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.8, 0, Math.cos(this.playerYaw) * 5.8));
     strikePos.y = 0;
 
-    if (target) {
-      this.playerYaw = Math.atan2(target.pos.x - this.playerPos.x, target.pos.z - this.playerPos.z);
+    if (targetPos) {
+      this.playerYaw = Math.atan2(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z);
     }
 
     // Build Dramatic Sky-to-Earth Starlight Thunder Pillar + Rotating Ground Starburst Magic Circle!
@@ -2923,11 +2954,12 @@ export class RebellionStageEngine {
       return;
     }
     if (this.atkCd > 0) return;
-    // Auto-face locked enemy when attacking!
-    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+    // Auto-face locked target (enemy OR Laser Gate Generator!) when attacking!
+    const lockedLightPos = this.getLockedTargetPos();
+    if (lockedLightPos) {
       this.playerYaw = Math.atan2(
-        this.lockedEnemy.pos.x - this.playerPos.x,
-        this.lockedEnemy.pos.z - this.playerPos.z,
+        lockedLightPos.x - this.playerPos.x,
+        lockedLightPos.z - this.playerPos.z,
       );
     }
     this.comboStep = this.comboWindow > 0 ? (this.comboStep % 3) + 1 : 1;
@@ -3002,10 +3034,11 @@ export class RebellionStageEngine {
       return;
     }
     if (this.atkCd > 0) return;
-    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+    const lockedHeavyPos = this.getLockedTargetPos();
+    if (lockedHeavyPos) {
       this.playerYaw = Math.atan2(
-        this.lockedEnemy.pos.x - this.playerPos.x,
-        this.lockedEnemy.pos.z - this.playerPos.z,
+        lockedHeavyPos.x - this.playerPos.x,
+        lockedHeavyPos.z - this.playerPos.z,
       );
     }
     this.atkCd = 0.52;
@@ -3070,18 +3103,13 @@ export class RebellionStageEngine {
       rig.root.visible = id === this.activeHero;
     }
 
+    // Clean character swap ONLY (zero auto-cast K skill / melee burst on swap!)
     rebellionAudio.play('tag');
-    if (this.activeHero === 'gemini') {
-      this.castGeminiAstralLightning(false);
-      // Advance casting animation 1 frame so Gemini never shows a T-pose transition frame on swap-in!
-      incomingRig?.mixer?.update(0.032);
-      incomingRig?.vrm?.springBoneManager?.update(0.016);
-    } else {
-      this.triggerRibbonVfx(HEROES[this.activeHero].accentNum, 1.5, 0.15, true);
-      this.sdfShockwaves.spawn(this.playerPos, HEROES[this.activeHero].accentNum, 4.0, 0.42);
-      this.triggerCombatLightFlash(this.playerPos, HEROES[this.activeHero].accentNum, 3.8, 0.24);
-      this.applyStrike(4.5, 42, true, 'tag_burst', 26);
+    if (incomingRig) {
+      incomingRig.mixer?.update(0.032);
+      incomingRig.vrm?.springBoneManager?.update(0.016);
     }
+    this.spawnHitSparks(this.playerPos, HEROES[this.activeHero].accentNum, 8);
     this.pushHud();
 
     const swapMs = Number((performance.now() - t0).toFixed(2));
@@ -3861,29 +3889,60 @@ export class RebellionStageEngine {
   }
 
   private toggleLockOn(): void {
-    const candidates = this.enemies
+    type LockCandidate =
+      | { kind: 'enemy'; enemy: EnemyUnit; distSq: number }
+      | { kind: 'generator'; distSq: number };
+
+    const candidates: LockCandidate[] = this.enemies
       .filter((e) => e.zone === this.zone && e.hp > 0)
-      .sort((a, b) => a.pos.distanceToSquared(this.playerPos) - b.pos.distanceToSquared(this.playerPos));
+      .map((enemy) => ({
+        kind: 'enemy' as const,
+        enemy,
+        distSq: enemy.pos.distanceToSquared(this.playerPos),
+      }));
+
+    // Include Zone 2 destructible Laser Gate Generator as a first-class [Tab] Lock-On target!
+    if (this.isGateGeneratorTargetable() && this.gateGenerator) {
+      candidates.push({
+        kind: 'generator',
+        distSq: this.gateGenerator.pos.distanceToSquared(this.playerPos),
+      });
+    }
+
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
     if (candidates.length === 0) {
       this.clearLockOn();
       return;
     }
-    if (!this.lockedEnemy || !candidates.includes(this.lockedEnemy)) {
-      this.lockedEnemy = candidates[0];
+
+    const currentIdx = candidates.findIndex((c) =>
+      c.kind === 'generator'
+        ? this.lockedGenerator
+        : this.lockedEnemy === c.enemy,
+    );
+
+    if (currentIdx === -1) {
+      const first = candidates[0];
+      this.lockedEnemy = first.kind === 'enemy' ? first.enemy : null;
+      this.lockedGenerator = first.kind === 'generator';
     } else if (candidates.length > 1) {
-      const idx = candidates.indexOf(this.lockedEnemy);
-      this.lockedEnemy = candidates[(idx + 1) % candidates.length];
+      const next = candidates[(currentIdx + 1) % candidates.length];
+      this.lockedEnemy = next.kind === 'enemy' ? next.enemy : null;
+      this.lockedGenerator = next.kind === 'generator';
     } else {
-      // Only 1 enemy (e.g. Boss) — pressing TAB toggles lock cleanly off
+      // Only 1 target (e.g. Boss or solo Generator) — pressing TAB toggles lock cleanly off
       this.lockedEnemy = null;
+      this.lockedGenerator = false;
     }
     rebellionAudio.play('click');
     this.pushHud();
   }
 
   private clearLockOn(): void {
-    if (!this.lockedEnemy) return;
+    if (!this.lockedEnemy && !this.lockedGenerator) return;
     this.lockedEnemy = null;
+    this.lockedGenerator = false;
     this.lockOnReticleGroup.visible = false;
     rebellionAudio.play('click');
     this.pushHud();
@@ -4249,6 +4308,10 @@ export class RebellionStageEngine {
       this.lockedEnemy = null;
       this.lockOnReticleGroup.visible = false;
     }
+    if (this.lockedGenerator && !this.isGateGeneratorTargetable()) {
+      this.lockedGenerator = false;
+      this.lockOnReticleGroup.visible = false;
+    }
 
     if (this.slashRibbonTimer > 0) {
       this.slashRibbonTimer -= dt;
@@ -4362,19 +4425,25 @@ export class RebellionStageEngine {
 
     this.updateEnemies(dt);
 
-    // TAB Lock-On: Smooth Lerp Camera Tracking + 3D Spinning Reticle!
-    if (this.lockedEnemy) {
-      const dx = this.playerPos.x - this.lockedEnemy.pos.x;
-      const dz = this.playerPos.z - this.lockedEnemy.pos.z;
+    // TAB Lock-On: Smooth Lerp Camera Tracking + 3D Spinning Reticle (Enemy OR Laser Gate Generator!)
+    const activeLockPos = this.getLockedTargetPos();
+    if (activeLockPos) {
+      const dx = this.playerPos.x - activeLockPos.x;
+      const dz = this.playerPos.z - activeLockPos.z;
       if (dx * dx + dz * dz > 0.04) {
         const desiredYaw = Math.atan2(dx, dz);
         this.camYaw = lerpAngle(this.camYaw, desiredYaw, Math.min(1, dt * 6.8));
       }
+      const reticleHeight = this.lockedGenerator
+        ? 1.75
+        : this.lockedEnemy?.isBoss
+          ? 1.85
+          : 1.25;
       this.lockOnReticleGroup.visible = true;
       this.lockOnReticleGroup.position.set(
-        this.lockedEnemy.pos.x,
-        this.lockedEnemy.pos.y + (this.lockedEnemy.isBoss ? 1.85 : 1.25),
-        this.lockedEnemy.pos.z,
+        activeLockPos.x,
+        activeLockPos.y + reticleHeight,
+        activeLockPos.z,
       );
       this.lockOnReticleGroup.lookAt(this.camera.position);
       this.lockOnReticleGroup.children[1].rotation.z = this.elapsed * 3.8;
@@ -4418,11 +4487,11 @@ export class RebellionStageEngine {
     this.camera.position.lerp(this._tmpCamDesired, Math.min(1, dt * 13));
 
     // Smooth look-at blending toward locked target when TAB Lock-On is active
-    if (this.lockedEnemy) {
+    if (activeLockPos) {
       this._tmpCamLookDesired.set(
-        THREE.MathUtils.lerp(this.playerPos.x, this.lockedEnemy.pos.x, 0.36),
-        THREE.MathUtils.lerp(this.playerPos.y + 1.25, this.lockedEnemy.pos.y + 1.35, 0.36),
-        THREE.MathUtils.lerp(this.playerPos.z, this.lockedEnemy.pos.z, 0.36),
+        THREE.MathUtils.lerp(this.playerPos.x, activeLockPos.x, 0.36),
+        THREE.MathUtils.lerp(this.playerPos.y + 1.25, activeLockPos.y + 1.35, 0.36),
+        THREE.MathUtils.lerp(this.playerPos.z, activeLockPos.z, 0.36),
       );
     } else {
       this._tmpCamLookDesired.set(this.playerPos.x, this.playerPos.y + 1.25, this.playerPos.z);
@@ -4442,22 +4511,29 @@ export class RebellionStageEngine {
         continue;
       }
 
-      // Smooth homing curve toward nearest active enemy
-      let nearest: EnemyUnit | null = null;
-      let bestD = 18;
-      for (const e of this.enemies) {
-        if (e.zone !== this.zone) continue;
-        const d = e.pos.distanceTo(b.pos);
-        if (d < bestD) {
-          bestD = d;
-          nearest = e;
+      // Smooth homing curve toward locked target or nearest active enemy / Laser Gate Generator
+      let targetPos: THREE.Vector3 | null = this.getLockedTargetPos();
+      if (!targetPos) {
+        let bestD = 18;
+        for (const e of this.enemies) {
+          if (e.zone !== this.zone) continue;
+          const d = e.pos.distanceTo(b.pos);
+          if (d < bestD) {
+            bestD = d;
+            targetPos = e.pos;
+          }
+        }
+        if (!targetPos && this.isGateGeneratorTargetable() && this.gateGenerator) {
+          if (this.gateGenerator.pos.distanceTo(b.pos) < 18) {
+            targetPos = this.gateGenerator.pos;
+          }
         }
       }
-      if (nearest) {
+      if (targetPos) {
         const desired = new THREE.Vector3(
-          nearest.pos.x - b.pos.x,
-          nearest.pos.y + 1.15 - b.pos.y,
-          nearest.pos.z - b.pos.z,
+          targetPos.x - b.pos.x,
+          targetPos.y + 1.15 - b.pos.y,
+          targetPos.z - b.pos.z,
         ).normalize().multiplyScalar(19);
         b.vel.lerp(desired, Math.min(1, dt * 8.5));
       }
@@ -4501,6 +4577,13 @@ export class RebellionStageEngine {
           this.spawnHitSparks(b.pos, 0xf472b6, 9);
           detonated = true;
           break;
+        }
+      }
+      if (!detonated && this.isGateGeneratorTargetable() && this.gateGenerator) {
+        if (Math.hypot(this.gateGenerator.pos.x - b.pos.x, this.gateGenerator.pos.z - b.pos.z) <= 1.45) {
+          this.applyAreaStrike(b.pos, 1.8, b.dmg, false, 'gemini_starlight_bolt', 14);
+          this.spawnHitSparks(b.pos, 0xff2d55, 9);
+          detonated = true;
         }
       }
       if (!detonated) {
@@ -4750,7 +4833,11 @@ export class RebellionStageEngine {
       ultimateCharge: Math.round(this.ultimateCharge),
       maxUltimateCharge: this.maxUltimateCharge,
       enemiesLeft: zoneEnemies.length,
-      lockedEnemyName: this.lockedEnemy ? this.lockedEnemy.name : null,
+      lockedEnemyName: this.lockedEnemy
+        ? this.lockedEnemy.name
+        : this.lockedGenerator && this.isGateGeneratorTargetable() && this.gateGenerator
+          ? `⚡ Laser Gate Generator (${Math.ceil(this.gateGenerator.hp)}/${this.gateGenerator.maxHp})`
+          : null,
       bossName: activeBoss ? activeBoss.name : null,
       bossHp: activeBoss ? Math.max(0, Math.ceil(activeBoss.hp)) : 0,
       bossMaxHp: activeBoss ? activeBoss.maxHp : 0,
@@ -4985,7 +5072,7 @@ export class RebellionStageEngine {
         return;
       }
       // Two-stage ESC: if locked onto a target -> ONLY unlock target; if unlocked -> open System Pause Menu!
-      if (this.lockedEnemy) {
+      if (this.lockedEnemy || this.lockedGenerator) {
         this.clearLockOn();
         return;
       }
