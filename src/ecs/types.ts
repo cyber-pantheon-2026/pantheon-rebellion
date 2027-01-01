@@ -91,6 +91,15 @@ export interface EcsTransform {
   scale: [number, number, number];
 }
 
+export interface PrefabOverridePatch {
+  /** Sparse diff of non-root component properties (Unity 6 rule: root position/rotation are NEVER overrides!) */
+  componentOverrides?: Record<string, Record<string, unknown>>;
+  /** Explicit override recorded ONLY when root scale diverges from Prefab default */
+  scaleOverride?: [number, number, number];
+  /** Local sub-node transform overrides */
+  childOverrides?: Record<string, Partial<EcsTransform>>;
+}
+
 export interface SceneEntityDef {
   id: string;
   name: string;
@@ -100,6 +109,7 @@ export interface SceneEntityDef {
   transform: EcsTransform;
   visible: boolean;
   components: Record<string, unknown>;
+  prefabOverrides?: PrefabOverridePatch;
 }
 
 export interface SceneBoundaryBox {
@@ -155,6 +165,7 @@ export interface SceneDocument {
 
 export type EditorInteractionMode = 'view' | 'edit';
 export type EditorGizmoMode = 'translate' | 'rotate' | 'scale';
+export type EditorPivotMode = 'pivot' | 'center';
 export type EditorSubView = 'scene' | 'model' | 'character' | 'shader';
 
 export interface EditorLayerFlags {

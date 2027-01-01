@@ -1,4 +1,4 @@
-export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v33';
+export const ASSET_CACHE_NAME = 'cp-rebellion-assets-v34';
 const ASSET_CACHE_PREFIX = 'cp-rebellion-assets-';
 
 export interface CachedAssetResult {

@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  configureReflectionProbeLayers,
+  RENDER_LAYERS,
+  setObjectLayerRecursive,
+} from './renderLayers';
 
 export interface AnimatedEnvironmentRig {
   waterUniforms: Array<{ uTime: { value: number } }>;
@@ -81,6 +86,7 @@ export function createSunsetSkyDome(
 
   const dome = new THREE.Mesh(new THREE.SphereGeometry(215, 32, 20), mat);
   dome.name = 'Sunset_Sky_Dome';
+  setObjectLayerRecursive(dome, RENDER_LAYERS.SKY_BACKDROP);
   return dome;
 }
 
@@ -100,6 +106,8 @@ export function createLocalReflectionProbe(
   });
   const cubeCamera = new THREE.CubeCamera(0.4, 190, cubeRT);
   cubeCamera.position.copy(position);
+  // Hardware 6-layer culling: CubeCamera captures ONLY Static Architecture (0) + Sky Backdrop (4)!
+  configureReflectionProbeLayers(cubeCamera);
   scene.add(cubeCamera);
 
   // Mirror-chrome preview sphere shown ONLY when Unity Debug -> "Reflection Probe" mode is active!
@@ -115,6 +123,7 @@ export function createLocalReflectionProbe(
   debugSphere.position.set(position.x, position.y + 0.65, position.z);
   debugSphere.visible = false;
   debugSphere.name = 'Debug_ReflectionProbe_Sphere';
+  setObjectLayerRecursive(debugSphere, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
   scene.add(debugSphere);
 
   let currentEnvRT: THREE.WebGLRenderTarget | null = null;
@@ -207,6 +216,31 @@ export function createFountainWaterShaderMaterial(
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
+      // Playbook Recipe 4.3 — Dual-Layer Voronoi (F1 - SmoothF1) Anime Water Caustics (0-Texture, 60FPS!)
+      vec2 hash22(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(p) * 43758.5453);
+      }
+
+      float animeVoronoiCaustics(vec2 x, float time) {
+        vec2 n = floor(x);
+        vec2 f = fract(x);
+        float f1 = 8.0;
+        float sf1 = 0.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = hash22(n + g);
+            o = 0.5 + 0.42 * sin(time * 1.4 + 6.2831853 * o);
+            float d = length(g + o - f);
+            f1 = min(f1, d);
+            sf1 += exp(-12.0 * d);
+          }
+        }
+        float smoothF1 = -log(max(sf1, 1e-5)) / 12.0;
+        return smoothstep(0.055, 0.19, f1 - smoothF1);
+      }
+
       void main() {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 N = normalize(vWorldNormal);
@@ -219,9 +253,9 @@ export function createFountainWaterShaderMaterial(
           float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.0);
           vec3 col = mix(uShallowColor, vec3(0.92, 0.98, 1.0), foam * 0.72 + fresnel * 0.35);
           col += uSunsetSpec * fresnel * 0.45;
-          gl_FragColor = vec4(col, 0.76 + foam * 0.16);
+          gl_FragColor = vec4(col, 0.78 + foam * 0.16);
         } else {
-          // Circular basin water: concentric ripples from center & 8 splash jets + golden sunset glint!
+          // Circular basin water: concentric splash ripples + Recipe 4.3 Voronoi F1-SmoothF1 anime caustics!
           float dist = length(vWorldPos.xz);
           float r1 = sin(dist * 10.5 - uTime * 4.2);
           float r2 = sin(vWorldPos.x * 6.8 + vWorldPos.z * 5.2 + uTime * 2.9);
@@ -229,17 +263,22 @@ export function createFountainWaterShaderMaterial(
           vec3 rippleN = normalize(N + vec3(r1 * 0.12, 0.0, r2 * 0.12));
           float fresnel = pow(1.0 - max(dot(rippleN, V), 0.0), 3.0);
 
+          float cLayer1 = animeVoronoiCaustics(vWorldPos.xz * 1.45 + vec2(uTime * 0.14, -uTime * 0.09), uTime);
+          float cLayer2 = animeVoronoiCaustics(vWorldPos.xz * 2.25 - vec2(uTime * 0.10, uTime * 0.15), uTime * 1.25);
+          float caustics = clamp(cLayer1 * 0.72 + cLayer2 * 0.52, 0.0, 1.0);
+
           vec3 H = normalize(uSunDir + V);
           float spec = pow(max(dot(rippleN, H), 0.0), 48.0);
-          float caustics = smoothstep(0.35, 0.92, (r1 * r2) * 0.5 + 0.5);
 
-          vec3 base = mix(uDeepColor, uShallowColor, 0.48 + caustics * 0.35);
+          // 2-step stylized anime water base + luminous Voronoi caustic ridge highlights
+          vec3 base = mix(uDeepColor, uShallowColor, smoothstep(0.14, 0.78, caustics * 0.85 + 0.25));
+          base += vec3(0.88, 0.97, 1.0) * smoothstep(0.64, 0.90, caustics) * 0.58;
           // Warm golden-hour reflection blend
           vec3 reflCol = mix(vec3(0.45, 0.62, 0.85), uSunsetSpec, 0.62);
-          vec3 col = mix(base, reflCol, clamp(fresnel * 0.75 + 0.12, 0.0, 0.85));
-          col += vec3(0.95, 0.99, 1.0) * splashRing * 0.42;
-          col += uSunsetSpec * spec * 1.45;
-          gl_FragColor = vec4(col, 0.86);
+          vec3 col = mix(base, reflCol, clamp(fresnel * 0.72 + 0.10, 0.0, 0.82));
+          col += vec3(0.95, 0.99, 1.0) * splashRing * 0.45;
+          col += uSunsetSpec * spec * 1.55;
+          gl_FragColor = vec4(col, 0.88);
         }
       }
     `,

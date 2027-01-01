@@ -15,6 +15,20 @@ import type { WebGLFallbackTier } from './webglFactory';
 export type ProceduralSurfaceKind = 'stone' | 'asphalt' | 'marble' | 'metal' | 'fabric';
 export type CelShaderStyle = 'character' | 'environment' | 'mech';
 
+/**
+ * Shared dynamic directional sun light vector synced across all stages (CH.1 Sunset, CH.2 Google HQ, Editor).
+ * Mutated in place so every PrimoToon Linear HDR material tracks the stage's true sun with ZERO recompiles!
+ */
+export const SHARED_PRIMO_SUN_DIR: { value: THREE.Vector3 } = {
+  value: new THREE.Vector3(0.82, 0.44, 0.36).normalize(),
+};
+
+export function setSharedPrimoSunDirection(dir: THREE.Vector3): void {
+  if (dir.lengthSq() > 1e-6) {
+    SHARED_PRIMO_SUN_DIR.value.copy(dir).normalize();
+  }
+}
+
 interface SurfaceTexturePair {
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
@@ -221,61 +235,62 @@ export function upgradeMaterialVisuals(
         : style === 'mech'
           ? new THREE.Color(0x4b557a)
           : new THREE.Color(0x6d749c);
-    // Matches Golden-Hour Sunset key sun angled from right (+X)
-    const keyDir = new THREE.Vector3(0.82, 0.44, 0.36).normalize();
+
+    const uCelRimColor = { value: rimCol };
+    const uCelShadowTint = { value: shadowTint };
+    const uCelParams = { value: new THREE.Vector3(celMix, specBoost, rimStr) };
+    std.userData.__primoUniforms = { uCelRimColor, uCelShadowTint, uCelParams };
 
     const prevCompile = std.onBeforeCompile;
     std.onBeforeCompile = (shader, renderer) => {
       prevCompile?.call(std, shader, renderer);
-      shader.uniforms.uPrimoRimColor = { value: rimCol };
-      shader.uniforms.uPrimoRimStrength = { value: rimStr };
-      shader.uniforms.uPrimoCelMix = { value: celMix };
-      shader.uniforms.uPrimoSpecBoost = { value: specBoost };
-      shader.uniforms.uPrimoShadowTint = { value: shadowTint };
-      shader.uniforms.uPrimoKeyDir = { value: keyDir };
+      shader.uniforms.uCelSunDir = SHARED_PRIMO_SUN_DIR;
+      shader.uniforms.uCelRimColor = uCelRimColor;
+      shader.uniforms.uCelShadowTint = uCelShadowTint;
+      shader.uniforms.uCelParams = uCelParams; // x=celMix, y=specBoost, z=rimStrength
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
-uniform vec3 uPrimoRimColor;
-uniform float uPrimoRimStrength;
-uniform float uPrimoCelMix;
-uniform float uPrimoSpecBoost;
-uniform vec3 uPrimoShadowTint;
-uniform vec3 uPrimoKeyDir;`,
+uniform vec3 uCelSunDir;
+uniform vec3 uCelRimColor;
+uniform vec3 uCelShadowTint;
+uniform vec3 uCelParams;`,
         )
         .replace(
-          '#include <dithering_fragment>',
-          `vec3 pN = normalize(normal);
-vec3 pV = normalize(vViewPosition);
-vec3 pL = normalize((viewMatrix * vec4(uPrimoKeyDir, 0.0)).xyz);
-float pHalfLambert = dot(pN, pL) * 0.5 + 0.5;
-// PrimoToon 2-band stylized shadow ramp (cool shadow tint -> crisp warm lit band)
-float pCelRamp = smoothstep(0.36, 0.54, pHalfLambert);
-vec3 pRampTint = mix(uPrimoShadowTint, vec3(1.04, 1.02, 0.99), pCelRamp);
-// Subtle underside cavity AO
-float pSkyAo = mix(0.86, 1.0, smoothstep(-0.65, 0.35, pN.y));
-gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * pRampTint * pSkyAo, uPrimoCelMix);
-// Stepped Anime Blinn-Phong specular highlight band
-vec3 pH = normalize(pL + pV);
-float pSpecBand = smoothstep(0.86, 0.93, max(dot(pN, pH), 0.0)) * pCelRamp;
-gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * pSpecBand * uPrimoSpecBoost;
-// Light-direction-masked PrimoToon Fresnel Rim Light
-float pFresnel = pow(1.0 - clamp(abs(dot(pN, pV)), 0.0, 1.0), 2.9);
-float pRimMask = mix(0.28, 1.0, pCelRamp);
-gl_FragColor.rgb += uPrimoRimColor * pFresnel * pRimMask * uPrimoRimStrength;
-#include <dithering_fragment>`,
+          '#include <opaque_fragment>',
+          `// === Playbook Recipe 4.1: Linear HDR Anime Cel-PBR Hybrid (BEFORE Fog, AgX ToneMapping & Bloom!) ===
+{
+  vec3 cN = normalize(normal);
+  vec3 cV = normalize(vViewPosition);
+  vec3 cL = normalize((viewMatrix * vec4(uCelSunDir, 0.0)).xyz);
+  float halfL = dot(cN, cL) * 0.5 + 0.5;
+  // 2-band stylized anime shadow terminator (avoids harsh 1px aliasing)
+  float band = smoothstep(0.40, 0.52, halfL);
+  vec3 ramp = mix(uCelShadowTint, vec3(1.05, 1.03, 1.00), band);
+  float skyAo = mix(0.88, 1.0, smoothstep(-0.65, 0.35, cN.y));
+  outgoingLight = mix(outgoingLight, outgoingLight * ramp * skyAo, uCelParams.x);
+  // Stepped Anime Blinn-Phong specular highlight (Linear HDR -> feeds AgX Bloom cleanly!)
+  vec3 cH = normalize(cL + cV);
+  float spec = smoothstep(0.86, 0.93, max(dot(cN, cH), 0.0)) * band * (1.0 - roughnessFactor * 0.65);
+  outgoingLight += vec3(1.05, 1.00, 0.95) * spec * uCelParams.y;
+  // Light-masked Fresnel Rim Glow
+  float fres = pow(1.0 - clamp(abs(dot(cN, cV)), 0.0, 1.0), 3.0);
+  float rimMask = mix(0.24, 1.0, band);
+  outgoingLight += uCelRimColor * fres * rimMask * uCelParams.z;
+}
+#include <opaque_fragment>`,
         );
     };
-    std.customProgramCacheKey = () =>
-      `primotoon_${style}_${opts.rimColorHex ?? 0}_${rimStr.toFixed(2)}`;
+    // CRITICAL SHADER DISCIPLINE: Constant cache key! Uniform values NEVER enter the cache key!
+    std.customProgramCacheKey = () => 'cyber_pantheon_anime_cel_hdr_v2';
     std.needsUpdate = true;
   }
 }
 
 /**
- * Configures crisp sun shadows (1024x1024 default for 60FPS!) with calibrated bias & normalBias
+ * Configures crisp sun shadows (1024x1024 default for 60FPS!) with calibrated Normal-Offset Bias
  * to eliminate architectural shadow acne & banding stripes!
  */
 export function configureCrispSunShadow(
@@ -285,7 +300,7 @@ export function configureCrispSunShadow(
 ): void {
   sun.castShadow = true;
   sun.shadow.mapSize.set(mapSize, mapSize);
-  sun.shadow.bias = -0.00022;
+  sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.045;
   sun.shadow.radius = 1.6;
   sun.shadow.camera.left = -halfExtent;
@@ -294,6 +309,26 @@ export function configureCrispSunShadow(
   sun.shadow.camera.bottom = -halfExtent;
   sun.shadow.camera.near = 2;
   sun.shadow.camera.far = 88;
+}
+
+/**
+ * Texel-Snapping for dynamic player-following directional sun shadows.
+ * Snaps shadow camera target to discrete shadow-map texel increments in world space,
+ * eliminating shadow-edge shimmering / crawling during movement!
+ */
+export function snapSunShadowToTarget(
+  sun: THREE.DirectionalLight,
+  sunOffset: THREE.Vector3,
+  focusPos: THREE.Vector3,
+  halfExtent: number,
+  shadowMapSize: number,
+): void {
+  const worldUnitsPerTexel = (halfExtent * 2) / Math.max(256, shadowMapSize);
+  const snappedX = Math.floor(focusPos.x / worldUnitsPerTexel) * worldUnitsPerTexel;
+  const snappedZ = Math.floor(focusPos.z / worldUnitsPerTexel) * worldUnitsPerTexel;
+  sun.position.set(snappedX + sunOffset.x, sunOffset.y, snappedZ + sunOffset.z);
+  sun.target.position.set(snappedX, 0, snappedZ);
+  sun.target.updateMatrixWorld();
 }
 
 /**
@@ -408,6 +443,7 @@ export function createSafePostPipeline(
 
   const software = tier !== 'ideal' || isSoftwareRenderer(renderer);
   if (software) {
+    renderer.toneMapping = THREE.AgXToneMapping;
     return {
       usingComposer: false,
       render: () => renderer.render(scene, camera),
@@ -423,50 +459,65 @@ export function createSafePostPipeline(
   }
 
   try {
-    // CRITICAL 60FPS FIX: multisampling: 0 kills WebGL2 MSAA resolve stalls on Linux/Wayland & integrated GPUs!
+    // AAA LINEAR HDR PIPELINE:
+    // 1) frameBufferType: HalfFloatType preserves HDR > 1.0 values for crisp Bloom & AgX
+    // 2) multisampling: 0 kills WebGL2 MSAA resolve stalls on Linux/Wayland & integrated GPUs
+    // 3) renderer.toneMapping = NoToneMapping while Composer is active -> ZERO double ToneMapping!
     const composer = new EffectComposer(renderer, {
+      frameBufferType: THREE.HalfFloatType,
       multisampling: 0,
     });
     const renderPass = new RenderPass(scene, camera);
     const bloom = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.82,
+      luminanceThreshold: 0.86,
       luminanceSmoothing: 0.22,
-      intensity: 0.44,
+      intensity: 0.42,
     });
     const colorGrade = new BrightnessContrastEffect({
-      brightness: -0.015,
-      contrast: 0.07,
+      brightness: -0.01,
+      contrast: 0.06,
     });
     const saturation = new HueSaturationEffect({
-      hue: 0.012,
-      saturation: 0.08,
+      hue: 0.006,
+      saturation: 0.1,
     });
     const vignette = new VignetteEffect({
       eskil: false,
       offset: 0.38,
-      darkness: 0.36,
+      darkness: 0.34,
     });
     const toneMapping = new ToneMappingEffect({
-      mode: ToneMappingMode.ACES_FILMIC,
+      mode: ToneMappingMode.AGX,
     });
     const effectPass = new EffectPass(camera, bloom, colorGrade, saturation, vignette, toneMapping);
     composer.addPass(renderPass);
     composer.addPass(effectPass);
 
     let enabled = initialEnabled;
+    const syncToneMappingMode = (composerActive: boolean) => {
+      renderer.toneMapping = composerActive ? THREE.NoToneMapping : THREE.AgXToneMapping;
+    };
+    syncToneMappingMode(enabled);
 
     return {
       usingComposer: true,
       render: (dt) => {
         if (!enabled) {
+          if (renderer.toneMapping !== THREE.AgXToneMapping) {
+            renderer.toneMapping = THREE.AgXToneMapping;
+          }
           renderer.render(scene, camera);
           return;
+        }
+        if (renderer.toneMapping !== THREE.NoToneMapping) {
+          renderer.toneMapping = THREE.NoToneMapping;
         }
         try {
           composer.render(dt);
         } catch {
           enabled = false;
+          syncToneMappingMode(false);
           renderer.render(scene, camera);
         }
       },
@@ -480,16 +531,19 @@ export function createSafePostPipeline(
       },
       setEnabled: (flag) => {
         enabled = flag;
+        syncToneMappingMode(enabled);
       },
       setBloomIntensity: (val) => {
         bloom.intensity = Math.max(0, val);
       },
       isEnabled: () => enabled,
       dispose: () => {
+        syncToneMappingMode(false);
         composer.dispose();
       },
     };
   } catch {
+    renderer.toneMapping = THREE.AgXToneMapping;
     return {
       usingComposer: false,
       render: () => renderer.render(scene, camera),

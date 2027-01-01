@@ -53,9 +53,17 @@ import {
   getProceduralSurfaceMaps,
   getWebGLRendererName,
   isSoftwareRenderer,
+  setSharedPrimoSunDirection,
+  snapSunShadowToTarget,
   upgradeMaterialVisuals,
   type SafePostPipeline,
 } from './visualPipeline';
+import {
+  configureMainGameplayCameraLayers,
+  RENDER_LAYERS,
+  setObjectLayerRecursive,
+} from './renderLayers';
+import { createSdfSlashMaterial, SdfShockwavePool } from './sdfCombatVfx';
 import {
   buildDestructiblePropVisual,
   buildEnemyVisual,
@@ -295,15 +303,10 @@ function createEnergyRibbonMesh(
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    transparent: true,
-    opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  return new THREE.Mesh(geo, mat);
+  const mat = createSdfSlashMaterial(colorHex, 0xffffff, opacity);
+  const mesh = new THREE.Mesh(geo, mat);
+  setObjectLayerRecursive(mesh, RENDER_LAYERS.VFX_TRANSPARENT);
+  return mesh;
 }
 
 export class RebellionStageEngine {
@@ -316,7 +319,18 @@ export class RebellionStageEngine {
   private plazaSceneRoot: THREE.Object3D | null = null;
   private ch1BossArenaRoot: THREE.Object3D | null = null;
   private plazaOnlyExtras = new THREE.Group();
-  private plazaMoodLights: Array<{ light: THREE.PointLight; baseIntensity: number }> = [];
+  private plazaMoodLights: Array<{
+    light: THREE.PointLight;
+    baseIntensity: number;
+    baseColorHex: number;
+    basePos: THREE.Vector3;
+  }> = [];
+  private readonly pointLightPool: THREE.PointLight[] = [];
+  private combatFlashTimer = 0;
+  private combatFlashMax = 0.28;
+  private sunShadowHalfExtent = 24;
+  private compileAsyncMs = 0;
+  private sdfShockwaves!: SdfShockwavePool;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly post: SafePostPipeline;
   private readonly scene: THREE.Scene;
@@ -536,7 +550,7 @@ export class RebellionStageEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGpu ? 1.0 : maxDpr));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.06 * settings.gamma;
     // ALWAYS keep crisp 1024 PCFShadowMap enabled so characters, buildings & lamps cast deep dusk shadows!
     this.renderer.shadowMap.enabled = true;
@@ -552,13 +566,17 @@ export class RebellionStageEngine {
     this.scene.background = new THREE.Color('#271c3a');
     this.scene.fog = new THREE.FogExp2('#2e213e', 0.0046);
     this.scene.add(this.worldGroup);
+    setObjectLayerRecursive(this.debugViz.root, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.debugViz.root);
 
     this.camera = new THREE.PerspectiveCamera(46, w / h, 0.35, 240);
+    configureMainGameplayCameraLayers(this.camera);
 
     this.setupLightingAndSky();
     this.buildExtendedThreeZoneWorld();
     this.setupPlayerVfx();
+    this.sdfShockwaves = new SdfShockwavePool(this.worldGroup, 6);
+    setObjectLayerRecursive(this.playerGroup, RENDER_LAYERS.CHARACTERS_DYNAMIC);
     this.scene.add(this.playerGroup);
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.playerYaw;
@@ -712,21 +730,32 @@ export class RebellionStageEngine {
     // (even when opening phase is 'cutscene'!) so EVERY party hero's MToon + Outline + ShadowMap shaders
     // and Sprite/Lightning VFX are 100% compiled & drawn on-screen BEFORE LoadingScreen fades out!
     this.setPooledEntitiesWarmupVisible(true);
+    this.sdfShockwaves.setWarmupVisible(true, this.playerPos);
     this.uploadAllWarmupTexturesToGpu();
     this.snapCameraBehindPlayer();
-    this.sunLight.position.set(
-      this.playerPos.x + this.sunOffset.x,
-      this.sunOffset.y,
-      this.playerPos.z + this.sunOffset.z,
+    snapSunShadowToTarget(
+      this.sunLight,
+      this.sunOffset,
+      this.playerPos,
+      this.sunShadowHalfExtent,
+      this.activeShadowMapSize,
     );
-    this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
-    this.sunLight.target.updateMatrixWorld(true);
     this.scene.updateMatrixWorld(true);
-    // Warm up using the EXACT active render pipeline (EffectComposer if post-enabled, or direct canvas if disabled)
-    // so EVERY hero VRM/MToon/Weapon/Boss/VFX shader compiles for the exact runtime RenderTarget!
-    if (!this.post.isEnabled()) {
+    // Async parallel shader compilation (KHR_parallel_shader_compile) during LoadingScreen
+    // so first combat hit / hero tag-swap experiences 0ms GLSL compile stalls!
+    const tCompile = performance.now();
+    if (typeof this.renderer.compileAsync === 'function') {
+      try {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      } catch {
+        this.renderer.compile(this.scene, this.camera);
+      }
+    } else {
       this.renderer.compile(this.scene, this.camera);
     }
+    this.compileAsyncMs = Number((performance.now() - tCompile).toFixed(1));
+    if (this.disposed) return;
+
     this.renderer.info.reset();
     this.post.render(0.016);
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -736,6 +765,7 @@ export class RebellionStageEngine {
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     if (this.disposed) return;
     this.setPooledEntitiesWarmupVisible(false);
+    this.sdfShockwaves.setWarmupVisible(false);
     this.gpuWarmedUp = true;
     if (this.phase === 'cutscene') {
       this.updateCutsceneCamera(0.001);
@@ -916,6 +946,9 @@ export class RebellionStageEngine {
 
   private setupLightingAndSky(): void {
     const sunDir = this.sunOffset.clone().normalize();
+    // Dynamically sync PrimoToon Linear HDR cel light direction with this stage's actual sun!
+    setSharedPrimoSunDirection(sunDir);
+
     this.envTex = createSkyStudioEnvironment(
       this.renderer,
       this.stageDef.skyTopHex,
@@ -936,15 +969,33 @@ export class RebellionStageEngine {
     this.skyDomeFallback = skyDome;
     this.scene.add(skyDome);
 
-    // Deep Golden-Hour Dusk lighting for CH.1 Plaza & Boss Courtyard, OR Sci-Fi Cool-White + 4-Color Neon for CH.2 Google HQ!
+    // Fixed 4-PointLight Pool (locks NUM_POINT_LIGHTS === 4 across ALL stages, zones & combat bursts!)
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xffbe7b, 0, 18);
+      pl.position.set(0, -999, 0);
+      this.worldGroup.add(pl);
+      this.pointLightPool.push(pl);
+    }
+
+    // Slot 0: Hero subtle warm lantern fill (follows playerPos per frame)
+    this.pointLightPool[0].color.setHex(0xffbe7b);
+    this.pointLightPool[0].intensity = 0.6;
+    this.pointLightPool[0].distance = 10;
+
+    // Slots 1 & 2 double as Cutscene Red-Alert Strobe Lights during Beat 3 lockdown
+    this.alertLightL = this.pointLightPool[1];
+    this.alertLightR = this.pointLightPool[2];
+
+    // Deep Golden-Hour Dusk lighting for CH.1 Plaza & Boss Courtyard, OR Sci-Fi Cool-White + Neon for CH.2 Google HQ!
     if (this.isGoogleHqStage) {
       this.scene.environmentIntensity = 0.45;
       const hemi = new THREE.HemisphereLight(0xc7e4ff, 0x111a36, 0.28);
       this.scene.add(hemi);
 
+      this.sunShadowHalfExtent = 22;
       this.sunLight = new THREE.DirectionalLight(0xeef6ff, 2.75);
       this.sunLight.position.copy(this.sunOffset);
-      configureCrispSunShadow(this.sunLight, 22, 1024);
+      configureCrispSunShadow(this.sunLight, this.sunShadowHalfExtent, 1024);
       this.sunLight.shadow.bias = -0.00022;
       this.sunLight.shadow.normalBias = 0.042;
       this.sunLight.shadow.radius = 1.8;
@@ -955,30 +1006,38 @@ export class RebellionStageEngine {
       this.rimLight.position.set(-18, 12, -14);
       this.scene.add(this.rimLight);
 
-      // Subtle Google 4-color architectural perimeter accent glow lights
-      const neonSpecs: Array<[number, number, number, number]> = [
-        [0x4285f4, -10.5, 4.5, -10.5],
-        [0xea4335, 10.5, 4.5, -10.5],
-        [0xfbbc05, -10.5, 4.5, 10.5],
-        [0x34a853, 10.5, 4.5, 10.5],
+      // Map fixed Pool Slots 1, 2, 3 to Google HQ perimeter neon accents (maintaining strict 4-light invariance!)
+      const hqPoolSpecs: Array<[number, number, number, number, number]> = [
+        [0x4285f4, 2.4, -10.5, 4.5, -10.5],
+        [0xea4335, 2.2, 10.5, 4.5, -10.5],
+        [0x34a853, 2.2, 0.0, 4.5, 10.5],
       ];
-      for (const [col, lx, ly, lz] of neonSpecs) {
-        const pl = new THREE.PointLight(col, 2.2, 18);
+      hqPoolSpecs.forEach(([col, intensity, lx, ly, lz], idx) => {
+        const pl = this.pointLightPool[idx + 1];
+        pl.color.setHex(col);
+        pl.intensity = intensity;
+        pl.distance = 22;
         pl.position.set(lx, ly, lz);
-        this.worldGroup.add(pl);
-      }
+        this.plazaMoodLights.push({
+          light: pl,
+          baseIntensity: intensity,
+          baseColorHex: col,
+          basePos: new THREE.Vector3(lx, ly, lz),
+        });
+      });
     } else {
       // Deep Golden-Hour Dusk ambient light so characters, buildings & lamps cast dark, crisp long shadows!
       const hemi = new THREE.HemisphereLight(0xffcda0, 0x1a122b, 0.18);
       this.scene.add(hemi);
 
       // Strong angled golden sunset sun shining low from the right (+X) casting vivid diagonal shadows!
+      this.sunShadowHalfExtent = 24;
       this.sunLight = new THREE.DirectionalLight(0xffac59, 3.1);
       this.sunLight.position.copy(this.sunOffset);
-      configureCrispSunShadow(this.sunLight, 26, 1024);
-      this.sunLight.shadow.bias = -0.00035;
-      this.sunLight.shadow.normalBias = 0.055;
-      this.sunLight.shadow.radius = 2.0;
+      configureCrispSunShadow(this.sunLight, this.sunShadowHalfExtent, 1024);
+      this.sunLight.shadow.bias = -0.00024;
+      this.sunLight.shadow.normalBias = 0.048;
+      this.sunLight.shadow.radius = 1.8;
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
 
@@ -986,19 +1045,43 @@ export class RebellionStageEngine {
       this.rimLight = new THREE.DirectionalLight(0x6d7ef2, 0.32);
       this.rimLight.position.set(-20, 10, -14);
       this.scene.add(this.rimLight);
+
+      // Map fixed Pool Slots 1, 2, 3 to Plaza Fountain Crystal + Warm Dusk Lamps (0 extra PointLights!)
+      const plazaPoolSpecs: Array<[number, number, number, number, number]> = [
+        [0x5eead4, 2.6, 0, 4.1, 0],
+        [0xffad54, 2.0, -6.4, 3.6, 5.8],
+        [0xffad54, 2.0, 6.4, 3.6, -6.2],
+      ];
+      plazaPoolSpecs.forEach(([col, intensity, lx, ly, lz], idx) => {
+        const pl = this.pointLightPool[idx + 1];
+        pl.color.setHex(col);
+        pl.intensity = intensity;
+        pl.distance = 14;
+        pl.position.set(lx, ly, lz);
+        this.plazaMoodLights.push({
+          light: pl,
+          baseIntensity: intensity,
+          baseColorHex: col,
+          basePos: new THREE.Vector3(lx, ly, lz),
+        });
+      });
     }
+  }
 
-    // Subtle warm lantern rim around active hero
-    const heroFill = new THREE.PointLight(0xffbe7b, 0.55, 9);
-    heroFill.position.set(0.8, 2.2, 1.4);
-    this.playerGroup.add(heroFill);
-
-    // Cutscene Red-Alert Warning Strobe Lights (sweeping crimson sirens during lockdown phase!)
-    this.alertLightL = new THREE.PointLight(0xff1e42, 0, 28);
-    this.alertLightL.position.set(-8.5, 6.5, -10.5);
-    this.alertLightR = new THREE.PointLight(0xff1e42, 0, 28);
-    this.alertLightR.position.set(8.5, 6.5, -10.5);
-    this.worldGroup.add(this.alertLightL, this.alertLightR);
+  private triggerCombatLightFlash(
+    pos: THREE.Vector3,
+    colorHex: number,
+    intensity = 6.5,
+    duration = 0.26,
+  ): void {
+    const flashLight = this.pointLightPool[3];
+    if (!flashLight) return;
+    flashLight.color.setHex(colorHex);
+    flashLight.intensity = intensity;
+    flashLight.distance = 16;
+    flashLight.position.set(pos.x, pos.y + 1.5, pos.z);
+    this.combatFlashMax = Math.max(0.08, duration);
+    this.combatFlashTimer = this.combatFlashMax;
   }
 
   private buildExtendedThreeZoneWorld(): void {
@@ -1497,20 +1580,7 @@ export class RebellionStageEngine {
         }
       });
 
-      // Mount Plaza mood PointLights directly on worldGroup (NEVER inside plazaSceneRoot!)
-      // Keeping PointLight count 100% constant across Zones 1-3 prevents Three.js from recompiling
-      // every hero MToon/Shadow shader when entering Zone 3 or swapping characters!
-      const fountainCrystalGlow = new THREE.PointLight(0x5eead4, 2.6, 12);
-      fountainCrystalGlow.position.set(0, 4.1, 0);
-      this.worldGroup.add(fountainCrystalGlow);
-      this.plazaMoodLights.push({ light: fountainCrystalGlow, baseIntensity: 2.6 });
-      for (const [lx, lz] of [[-6.4, 5.8], [6.4, 5.8], [-6.4, -6.2], [6.4, -6.2]]) {
-        const lampGlow = new THREE.PointLight(0xffad54, 1.9, 11);
-        lampGlow.position.set(lx, 3.6, lz);
-        this.worldGroup.add(lampGlow);
-        this.plazaMoodLights.push({ light: lampGlow, baseIntensity: 1.9 });
-      }
-
+      // Plaza mood lighting is backed by fixed PointLight Pool Slots 1..3 (zero dynamic PointLight additions!)
       this.plazaSceneRoot = plaza;
       this.worldGroup.add(plaza);
 
@@ -1698,6 +1768,7 @@ export class RebellionStageEngine {
     }
     for (const rig of rigs) {
       rig.root.visible = rig.heroId === this.activeHero;
+      setObjectLayerRecursive(rig.root, RENDER_LAYERS.CHARACTERS_DYNAMIC);
       this.playerGroup.add(rig.root);
       this.heroRigs.set(rig.heroId, rig);
     }
@@ -2346,6 +2417,8 @@ export class RebellionStageEngine {
     this.plazaOnlyExtras.visible = !inBossCourtyard;
     if (this.ch1BossArenaRoot) this.ch1BossArenaRoot.visible = inBossCourtyard;
     for (const item of this.plazaMoodLights) {
+      item.light.color.setHex(item.baseColorHex);
+      item.light.position.copy(item.basePos);
       item.light.intensity = inBossCourtyard ? 0 : item.baseIntensity;
     }
   }
@@ -2500,6 +2573,7 @@ export class RebellionStageEngine {
       this.northIronGateObj.position.y = 0;
     }
     this.phase = 'playing';
+    this.syncZoneEnvironmentVisibility();
     this.playerPos.set(0, 0, 18.5);
     this.playerYaw = Math.PI;
     this.camYaw = 0;
@@ -2600,11 +2674,15 @@ export class RebellionStageEngine {
         this.skyLightnings.push({ group: pillarGroup, life: 0.85, maxLife: 0.85 });
       }
       this.spawnHitSparks(epicCenter, 0xfde047, 26);
+      this.sdfShockwaves.spawn(epicCenter, 0xc084fc, 7.6, 0.56);
+      this.triggerCombatLightFlash(epicCenter, 0xfde047, 5.2, 0.34);
       this.applyAreaStrike(epicCenter, 9.2, HEROES.gemini.atk * 3.4, true, 'ultimate_supernova', 45);
     } else {
-      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Mixamo Ultimate spinning heavy slash + 5 razor-sharp ribbons!)
+      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Mixamo Ultimate spinning heavy slash + 5 razor-sharp SDF ribbons!)
       this.heroRigs.get(this.activeHero)?.playAnim('Ultimate', false, 1.15);
       this.triggerRibbonVfx(0xfbbf24, 1.55, 0.14, true);
+      this.sdfShockwaves.spawn(center, 0x38bdf8, 7.0, 0.52);
+      this.triggerCombatLightFlash(center, 0x38bdf8, 4.8, 0.32);
 
       const burstGroup = new THREE.Group();
       burstGroup.position.set(center.x, center.y + 1.15, center.z);
@@ -2902,6 +2980,10 @@ export class RebellionStageEngine {
     const tilt = this.comboStep === 1 ? -0.06 : this.comboStep === 2 ? 0.74 : -0.68;
     const scale = this.comboStep === 3 ? 1.18 : this.comboStep === 2 ? 1.06 : 1.0;
     this.triggerRibbonVfx(ribbonColor, scale, tilt, this.comboStep === 3);
+    if (this.comboStep === 3) {
+      this.sdfShockwaves.spawn(this.playerPos, ribbonColor, 3.2, 0.36);
+      this.triggerCombatLightFlash(this.playerPos, ribbonColor, 3.2, 0.2);
+    }
 
     const baseDmg = HEROES[this.activeHero].atk + (this.comboStep === 3 ? 22 : this.comboStep * 6);
     this.applyStrike(
@@ -2940,6 +3022,8 @@ export class RebellionStageEngine {
     this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.45);
     rebellionAudio.play('heavy');
     this.triggerRibbonVfx(0xf43f5e, 1.45, 0.32, true);
+    this.sdfShockwaves.spawn(this.playerPos, 0xf43f5e, 3.6, 0.4);
+    this.triggerCombatLightFlash(this.playerPos, 0xf43f5e, 3.5, 0.24);
     this.applyStrike(4.0, HEROES[this.activeHero].atk + 26, true, 'heavy', 24);
   }
 
@@ -2994,6 +3078,8 @@ export class RebellionStageEngine {
       incomingRig?.vrm?.springBoneManager?.update(0.016);
     } else {
       this.triggerRibbonVfx(HEROES[this.activeHero].accentNum, 1.5, 0.15, true);
+      this.sdfShockwaves.spawn(this.playerPos, HEROES[this.activeHero].accentNum, 4.0, 0.42);
+      this.triggerCombatLightFlash(this.playerPos, HEROES[this.activeHero].accentNum, 3.8, 0.24);
       this.applyStrike(4.5, 42, true, 'tag_burst', 26);
     }
     this.pushHud();
@@ -3009,11 +3095,18 @@ export class RebellionStageEngine {
     tiltZ: number,
     showFinisherCross: boolean,
   ): void {
-    (this.slashOuterRibbon.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
-    (this.slashOuterRibbon.material as THREE.MeshBasicMaterial).opacity = 0.8;
-    (this.slashCoreRibbon.material as THREE.MeshBasicMaterial).opacity = 0.96;
+    const outerMat = this.slashOuterRibbon.material as THREE.ShaderMaterial;
+    const coreMat = this.slashCoreRibbon.material as THREE.ShaderMaterial;
+    const crossMat = this.slashFinisherCross.material as THREE.ShaderMaterial;
+    outerMat.uniforms.uEdgeColor.value.setHex(colorHex);
+    outerMat.uniforms.uProgress.value = 0.08;
+    outerMat.uniforms.uOpacity.value = 0.95;
+    coreMat.uniforms.uEdgeColor.value.setHex(colorHex);
+    coreMat.uniforms.uProgress.value = 0.08;
+    coreMat.uniforms.uOpacity.value = 1.0;
     this.slashFinisherCross.visible = showFinisherCross;
-    (this.slashFinisherCross.material as THREE.MeshBasicMaterial).opacity = 0.72;
+    crossMat.uniforms.uProgress.value = 0.08;
+    crossMat.uniforms.uOpacity.value = 0.85;
 
     this.slashRibbonGroup.scale.setScalar(scale);
     // Keep ribbon strictly in front (+Z) sweeping across a tight +/-0.45 rad forward cone!
@@ -3021,7 +3114,7 @@ export class RebellionStageEngine {
     this.slashRibbonGroup.rotation.set(0.08, -dirSign * 0.46, tiltZ);
     this.slashSpinSpeed = dirSign * 4.4;
     this.slashRibbonGroup.visible = true;
-    this.slashRibbonMax = showFinisherCross ? 0.24 : 0.18;
+    this.slashRibbonMax = showFinisherCross ? 0.26 : 0.2;
     this.slashRibbonTimer = this.slashRibbonMax;
   }
 
@@ -4018,19 +4111,42 @@ export class RebellionStageEngine {
     }
 
     this.volumetricRig?.update(this.elapsed);
+    this.sdfShockwaves?.update(dt);
     if (this.quarksVfx) {
       this.quarksVfx.setCenter(this.playerPos.x, 4.5, this.playerPos.z);
       this.quarksVfx.update(dt);
     }
 
-    // Keep Golden-Hour 2048px Sunset Sun Shadow Frustum centered on player from right (+X)
-    this.sunLight.position.set(
-      this.playerPos.x + this.sunOffset.x,
-      this.sunOffset.y,
-      this.playerPos.z + this.sunOffset.z,
+    // Update fixed 4-PointLight pool (Slot 0 follows hero, Slot 3 decays combat flash back to ambient)
+    if (this.pointLightPool[0]) {
+      this.pointLightPool[0].position.set(
+        this.playerPos.x + 0.8,
+        this.playerPos.y + 2.2,
+        this.playerPos.z + 1.4,
+      );
+    }
+    if (this.combatFlashTimer > 0) {
+      this.combatFlashTimer = Math.max(0, this.combatFlashTimer - dt);
+      const flashLight = this.pointLightPool[3];
+      const baseSpec = this.plazaMoodLights[2];
+      if (this.combatFlashTimer === 0 && flashLight && baseSpec) {
+        flashLight.color.setHex(baseSpec.baseColorHex);
+        flashLight.position.copy(baseSpec.basePos);
+        flashLight.intensity = !this.isGoogleHqStage && this.zone === 3 ? 0 : baseSpec.baseIntensity;
+      } else if (flashLight) {
+        const k = this.combatFlashTimer / Math.max(0.01, this.combatFlashMax);
+        flashLight.intensity = Math.max(baseSpec ? baseSpec.baseIntensity : 0, 7.5 * k);
+      }
+    }
+
+    // Texel-Snapped Sun Shadow Frustum centered on player (eliminates shadow-edge shimmer!)
+    snapSunShadowToTarget(
+      this.sunLight,
+      this.sunOffset,
+      this.playerPos,
+      this.sunShadowHalfExtent,
+      this.activeShadowMapSize,
     );
-    this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
-    this.sunLight.target.updateMatrixWorld();
 
     // Reset renderer stats ONCE per frame so Draw Calls & Triangles accumulate truthfully across all passes!
     this.renderer.info.reset();
@@ -4093,10 +4209,12 @@ export class RebellionStageEngine {
         this.northIronGateObj.position.y = THREE.MathUtils.lerp(3.2, 0, Math.min(1, p * 3.2));
       }
       const strobe = Math.sin(t * 16) * 0.5 + 0.5;
+      this.alertLightL.color.setHex(0xff1e42);
+      this.alertLightR.color.setHex(0xff1e42);
       this.alertLightL.intensity = 10 * strobe;
       this.alertLightR.intensity = 10 * (1 - strobe);
-      this.alertLightL.position.x = -7 + Math.sin(t * 5) * 4;
-      this.alertLightR.position.x = 7 - Math.sin(t * 5) * 4;
+      this.alertLightL.position.set(-7 + Math.sin(t * 5) * 4, 6.5, -10.5);
+      this.alertLightR.position.set(7 - Math.sin(t * 5) * 4, 6.5, -10.5);
 
       // Smoothly glide camera behind player for seamless zero-cut combat transition!
       const targetCam = new THREE.Vector3(
@@ -4134,12 +4252,13 @@ export class RebellionStageEngine {
 
     if (this.slashRibbonTimer > 0) {
       this.slashRibbonTimer -= dt;
-      const ratio = Math.max(0, this.slashRibbonTimer / Math.max(0.01, this.slashRibbonMax));
+      const elapsedRatio = 1 - Math.max(0, this.slashRibbonTimer / Math.max(0.01, this.slashRibbonMax));
+      const progress = 0.08 + elapsedRatio * 1.02;
       this.slashRibbonGroup.rotation.y += dt * this.slashSpinSpeed;
-      (this.slashOuterRibbon.material as THREE.MeshBasicMaterial).opacity = 0.8 * ratio;
-      (this.slashCoreRibbon.material as THREE.MeshBasicMaterial).opacity = 0.96 * ratio;
+      (this.slashOuterRibbon.material as THREE.ShaderMaterial).uniforms.uProgress.value = progress;
+      (this.slashCoreRibbon.material as THREE.ShaderMaterial).uniforms.uProgress.value = progress;
       if (this.slashFinisherCross.visible) {
-        (this.slashFinisherCross.material as THREE.MeshBasicMaterial).opacity = 0.72 * ratio;
+        (this.slashFinisherCross.material as THREE.ShaderMaterial).uniforms.uProgress.value = progress;
       }
       if (this.slashRibbonTimer <= 0) this.slashRibbonGroup.visible = false;
     }
@@ -4829,6 +4948,9 @@ export class RebellionStageEngine {
         lastSwapMs: this.lastTagSwapMs,
         historyMs: [...this.tagSwapHistoryMs],
         gpuWarmedUp: this.gpuWarmedUp,
+        compileAsyncMs: this.compileAsyncMs,
+        pointLightPoolSize: this.pointLightPool.length,
+        toneMappingMode: 'AGX',
         programCount: this.renderer.info.programs?.length ?? 0,
         programNames: (this.renderer.info.programs ?? []).map((p) => `${p.name}|${p.id}`),
       }),
@@ -4981,6 +5103,7 @@ export class RebellionStageEngine {
     this.fountainMist?.dispose();
     this.grassField?.dispose();
     this.reflectionProbe?.dispose();
+    this.sdfShockwaves?.dispose(this.worldGroup);
     this.volumetricRig?.dispose();
     this.quarksVfx?.dispose(this.scene);
     this.debugViz.dispose(this.scene);

@@ -50,11 +50,21 @@ def set_smooth(obj):
         obj.data.update()
 
 
+def ensure_gltf_output_group():
+    """Creates the standard 'glTF Material Output' node group recognized by Blender 5.3 glTF 2.0 exporter."""
+    name = "glTF Material Output"
+    ng = bpy.data.node_groups.get(name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+        ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return ng
+
+
 def make_pbr_mat(name, albedo_file=None, color_hex="#FFFFFF", nrm_file=None, rough_file=None,
-                 nrm_strength=1.0, roughness=0.72, metallic=0.0, uv_scale=(1.0, 1.0),
+                 orm_file=None, nrm_strength=1.0, roughness=0.72, metallic=0.0, uv_scale=(1.0, 1.0),
                  emission_hex=None, emission_file=None, emission_strength=0.0,
                  alpha=1.0, double_sided=False):
-    """True glTF PBR material packing Albedo + OpenGL Normal + Roughness."""
+    """True glTF 2.0 PBR material packing Albedo + OpenGL Normal + Single ORM (R=AO, G=Rough, B=Metal)."""
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -102,7 +112,18 @@ def make_pbr_mat(name, albedo_file=None, color_hex="#FFFFFF", nrm_file=None, rou
         nm.inputs["Strength"].default_value = nrm_strength
         nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
-    if rough_file:
+    if orm_file:
+        # glTF 2.0 single-texture ORM (R=AO via glTF Material Output, G=Roughness, B=Metallic)
+        torm = add_img(orm_file, non_color=True)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        sep.mode = 'RGB'
+        nt.links.new(torm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        gltf_out = nt.nodes.new("ShaderNodeGroup")
+        gltf_out.node_tree = ensure_gltf_output_group()
+        nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
+    elif rough_file:
         tr = add_img(rough_file, non_color=True)
         nt.links.new(tr.outputs["Color"], bsdf.inputs["Roughness"])
 

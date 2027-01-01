@@ -34,7 +34,7 @@ import build_freedom_plaza_polish3 as p3
 OUT_BLEND = os.path.join(SCRIPT_DIR, "freedom_plaza_polish4.blend")
 OUT_GLB = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/public/assets/models/freedom_plaza.glb"
 OUT_COLLIDERS = os.path.join(SCRIPT_DIR, "plaza_colliders.json")
-QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/plaza_polish4_qa"
+QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/pbr_orm_qa/plaza"
 os.makedirs(QA_DIR, exist_ok=True)
 
 
@@ -490,29 +490,30 @@ def main():
     col = base.get_col("FreedomPlazaPolish4")
 
     M = {
-        "cobble": base.make_pbr_mat("Mat_Cobble", "cobble_albedo.jpg", nrm_file="cobble_normal.jpg", rough_file="cobble_rough.jpg", nrm_strength=1.80),
-        "mosaic": base.make_pbr_mat("Mat_CenterMosaic", "mosaic_albedo.jpg", nrm_file="mosaic_normal.jpg", rough_file="mosaic_rough.jpg", nrm_strength=1.50),
-        "fountain_stone": base.make_pbr_mat("Mat_FountainStone", "fountain_stone_albedo.jpg", nrm_file="fountain_stone_normal.jpg", rough_file="fountain_stone_rough.jpg", nrm_strength=0.85),
-        "red_brick": base.make_pbr_mat("Mat_RedBrick", "red_brick_albedo.jpg", nrm_file="red_brick_normal.jpg", rough_file="red_brick_rough.jpg", nrm_strength=1.15),
-        "soil": base.make_pbr_mat("Mat_GardenSoil", "soil_albedo.jpg", nrm_file="soil_normal.jpg", rough_file="soil_rough.jpg", nrm_strength=1.15),
-        "dirt_road": base.make_pbr_mat("Mat_DirtRoad", "dirt_road_albedo.jpg", nrm_file="dirt_road_normal.jpg", rough_file="dirt_road_rough.jpg", nrm_strength=0.90),
-        "plaster": base.make_pbr_mat("Mat_Plaster", "plaster_albedo.jpg", nrm_file="plaster_normal.jpg", rough_file="plaster_rough.jpg", nrm_strength=0.60),
-        "stone": base.make_pbr_mat("Mat_StoneAshlar", "stone_albedo.jpg", nrm_file="stone_normal.jpg", rough_file="stone_rough.jpg", nrm_strength=1.15),
-        "stone_trim": base.make_pbr_mat("Mat_StoneTrim", "stone_albedo.jpg", color_hex="#E6DDCC", nrm_file="stone_normal.jpg", rough_file="stone_rough.jpg", nrm_strength=0.82),
-        "wood": base.make_pbr_mat("Mat_WoodTimber", "wood_albedo.jpg", nrm_file="wood_normal.jpg", rough_file="wood_rough.jpg", nrm_strength=0.85),
-        "wood_light": base.make_pbr_mat("Mat_WoodLight", "wood_light_albedo.jpg", nrm_file="wood_light_normal.jpg", rough_file="wood_light_rough.jpg", nrm_strength=0.75),
-        "roof_red": base.make_pbr_mat("Mat_RoofRed", "roof_red_albedo.jpg", nrm_file="roof_red_normal.jpg", rough_file="roof_red_rough.jpg", nrm_strength=1.15, double_sided=True),
-        "roof_blue": base.make_pbr_mat("Mat_RoofBlue", "roof_blue_albedo.jpg", nrm_file="roof_blue_normal.jpg", rough_file="roof_blue_rough.jpg", nrm_strength=1.15, double_sided=True),
-        "awning_red": base.make_pbr_mat("Mat_AwningRed", "awning_red_albedo.jpg", nrm_file="awning_red_normal.jpg", rough_file="awning_red_rough.jpg", nrm_strength=0.68, double_sided=True),
-        "awning_blue": base.make_pbr_mat("Mat_AwningBlue", "awning_blue_albedo.jpg", nrm_file="awning_blue_normal.jpg", rough_file="awning_blue_rough.jpg", nrm_strength=0.68, double_sided=True),
-        "foliage": base.make_pbr_mat("Mat_Foliage", "foliage_albedo.jpg", nrm_file="foliage_normal.jpg", rough_file="foliage_rough.jpg", nrm_strength=0.80, double_sided=True),
-        "hill_grass": base.make_pbr_mat("Mat_HillGrass", "hill_grass_albedo.jpg", nrm_file="hill_grass_normal.jpg", rough_file="hill_grass_rough.jpg", nrm_strength=0.16),
-        "iron": base.make_pbr_mat("Mat_WroughtIron", color_hex="#232836", nrm_file="iron_normal.jpg", rough_file="iron_rough.jpg", metallic=0.86, nrm_strength=0.22),
-        "bronze": base.make_pbr_mat("Mat_AgedBronze", color_hex="#9A7642", nrm_file="iron_normal.jpg", rough_file="iron_rough.jpg", metallic=0.88, nrm_strength=0.22, roughness=0.38),
-        "gold": base.make_pbr_mat("Mat_GoldTrim", color_hex="#E4BA5B", nrm_file="iron_normal.jpg", rough_file="iron_rough.jpg", metallic=0.90, nrm_strength=0.16),
+        "cobble": base.make_pbr_mat("Mat_Cobble", "cobble_albedo.jpg", nrm_file="cobble_normal.jpg", orm_file="cobble_orm.jpg", nrm_strength=1.80),
+        "mosaic": base.make_pbr_mat("Mat_CenterMosaic", "mosaic_albedo.jpg", nrm_file="mosaic_normal.jpg", orm_file="mosaic_orm.jpg", nrm_strength=1.50),
+        "fountain_stone": base.make_pbr_mat("Mat_FountainStone", "fountain_stone_albedo.jpg", nrm_file="fountain_stone_normal.jpg", orm_file="fountain_stone_orm.jpg", nrm_strength=0.85),
+        "red_brick": base.make_pbr_mat("Mat_RedBrick", "red_brick_albedo.jpg", nrm_file="red_brick_normal.jpg", orm_file="red_brick_orm.jpg", nrm_strength=1.15),
+        "soil": base.make_pbr_mat("Mat_GardenSoil", "soil_albedo.jpg", nrm_file="soil_normal.jpg", orm_file="soil_orm.jpg", nrm_strength=1.15),
+        "dirt_road": base.make_pbr_mat("Mat_DirtRoad", "dirt_road_albedo.jpg", nrm_file="dirt_road_normal.jpg", orm_file="dirt_road_orm.jpg", nrm_strength=0.90),
+        "plaster": base.make_pbr_mat("Mat_Plaster", "plaster_albedo.jpg", nrm_file="plaster_normal.jpg", orm_file="plaster_orm.jpg", nrm_strength=0.60),
+        "stone": base.make_pbr_mat("Mat_StoneAshlar", "stone_albedo.jpg", nrm_file="stone_normal.jpg", orm_file="stone_orm.jpg", nrm_strength=1.15),
+        "stone_trim": base.make_pbr_mat("Mat_StoneTrim", "stone_albedo.jpg", color_hex="#E6DDCC", nrm_file="stone_normal.jpg", orm_file="stone_orm.jpg", nrm_strength=0.82),
+        "wood": base.make_pbr_mat("Mat_WoodTimber", "wood_albedo.jpg", nrm_file="wood_normal.jpg", orm_file="wood_orm.jpg", nrm_strength=0.85),
+        "wood_light": base.make_pbr_mat("Mat_WoodLight", "wood_light_albedo.jpg", nrm_file="wood_light_normal.jpg", orm_file="wood_light_orm.jpg", nrm_strength=0.75),
+        "roof_red": base.make_pbr_mat("Mat_RoofRed", "roof_red_albedo.jpg", nrm_file="roof_red_normal.jpg", orm_file="roof_red_orm.jpg", nrm_strength=1.15, double_sided=True),
+        "roof_blue": base.make_pbr_mat("Mat_RoofBlue", "roof_blue_albedo.jpg", nrm_file="roof_blue_normal.jpg", orm_file="roof_blue_orm.jpg", nrm_strength=1.15, double_sided=True),
+        "awning_red": base.make_pbr_mat("Mat_AwningRed", "awning_red_albedo.jpg", nrm_file="awning_red_normal.jpg", orm_file="awning_red_orm.jpg", nrm_strength=0.68, double_sided=True),
+        "awning_blue": base.make_pbr_mat("Mat_AwningBlue", "awning_blue_albedo.jpg", nrm_file="awning_blue_normal.jpg", orm_file="awning_blue_orm.jpg", nrm_strength=0.68, double_sided=True),
+        "foliage": base.make_pbr_mat("Mat_Foliage", "foliage_albedo.jpg", nrm_file="foliage_normal.jpg", orm_file="foliage_orm.jpg", nrm_strength=0.80, double_sided=True),
+        "hill_grass": base.make_pbr_mat("Mat_HillGrass", "hill_grass_albedo.jpg", nrm_file="hill_grass_normal.jpg", orm_file="hill_grass_orm.jpg", nrm_strength=0.16),
+        # Substance PBR Vol. 2 calibrated dark metals & pure metals (ZERO dark-metal violations!)
+        "iron": base.make_pbr_mat("Mat_WroughtIron", color_hex="#383F4E", nrm_file="iron_normal.jpg", orm_file="iron_painted_orm.jpg", nrm_strength=0.24),
+        "bronze": base.make_pbr_mat("Mat_AgedBronze", color_hex="#D2A96E", nrm_file="iron_normal.jpg", orm_file="metal_pure_orm.jpg", nrm_strength=0.22),
+        "gold": base.make_pbr_mat("Mat_GoldTrim", color_hex="#F2CA6E", nrm_file="iron_normal.jpg", orm_file="metal_pure_orm.jpg", nrm_strength=0.16),
         "window": base.make_pbr_mat("Mat_WindowWarm", "window_warm.jpg", emission_file="window_warm.jpg", emission_strength=1.25, roughness=0.16),
         "jumbotron": base.make_pbr_mat("Mat_JumbotronScreen", "jumbotron_screen.jpg", emission_file="jumbotron_screen.jpg", emission_strength=1.40, roughness=0.18),
-        "cyber_dark": base.make_pbr_mat("Mat_CyberDark", color_hex="#1E263D", nrm_file="iron_normal.jpg", rough_file="iron_rough.jpg", metallic=0.72),
+        "cyber_dark": base.make_pbr_mat("Mat_CyberDark", color_hex="#313C58", nrm_file="iron_normal.jpg", orm_file="iron_painted_orm.jpg", nrm_strength=0.22),
         "cyber_cyan": base.make_pbr_mat("Mat_CyberCyan", color_hex="#42EAFF", emission_hex="#3CE6FF", emission_strength=3.2, roughness=0.10),
         "lamp_glow": base.make_pbr_mat("Mat_LampGlow", color_hex="#FFF1B8", emission_hex="#FFD26A", emission_strength=5.2, roughness=0.10),
         "lantern_glass": base.make_pbr_mat("Mat_LanternGlass", color_hex="#FFF6DC", roughness=0.12, alpha=0.32, double_sided=True),
@@ -602,11 +603,21 @@ def main():
     fill = bpy.context.active_object; fill.data.energy = 1.2; fill.data.color = (0.68, 0.78, 1.0)
     fill.rotation_euler = Euler((math.radians(54), 0, math.radians(-142)))
 
+    # Triangulate any N-gon faces across plaza meshes so MikkTSpace tangents export cleanly!
+    tri_done = set()
+    for o in col.objects:
+        if o.type == "MESH" and o.data.name not in tri_done and o.data.uv_layers:
+            tri_done.add(o.data.name)
+            if any(len(p.vertices) > 4 for p in o.data.polygons):
+                bmt = bmesh.new(); bmt.from_mesh(o.data)
+                bmesh.ops.triangulate(bmt, faces=bmt.faces[:])
+                bmt.to_mesh(o.data); bmt.free(); o.data.update()
+
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB, export_format="GLB", export_yup=True, export_apply=False,
-        export_materials="EXPORT", export_texcoords=True, export_normals=True,
+        export_materials="EXPORT", export_texcoords=True, export_normals=True, export_tangents=True,
         export_image_format="AUTO", export_cameras=False, export_lights=False,
     )
     postprocess_glb(OUT_GLB)

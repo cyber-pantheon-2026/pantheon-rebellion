@@ -29,7 +29,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_BLEND = os.path.join(SCRIPT_DIR, "ch1_boss_courtyard.blend")
 OUT_GLB = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/public/assets/models/ch1_boss_courtyard.glb"
 OUT_COLLIDERS = os.path.join(SCRIPT_DIR, "boss_colliders.json")
-QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/boss_ch1_qa"
+QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/pbr_orm_qa/boss"
 os.makedirs(SCRIPT_DIR, exist_ok=True)
 os.makedirs(QA_DIR, exist_ok=True)
 
@@ -56,30 +56,33 @@ def main():
     sc = bpy.context.scene
     col = base.get_col("BossCourtyardCH1")
 
-    # Reuse crisp 2K AA PBRs from plaza_ch1 for unified visual cohesion & blazing speed!
+    # Substance PBR Vol. 2 calibrated materials + single packed glTF 2.0 ORM (R=AO, G=Rough, B=Metal)!
     M = {
-        "marble": base.make_pbr_mat("Mat_CapitolMarble", "fountain_stone_albedo.jpg", color_hex="#F4EFE6",
-                                    nrm_file="fountain_stone_normal.jpg", rough_file="fountain_stone_rough.jpg", nrm_strength=0.65, roughness=0.45),
+        "marble": base.make_pbr_mat("Mat_CapitolMarble", "fountain_stone_albedo.jpg", color_hex="#F0EBE1",
+                                    nrm_file="fountain_stone_normal.jpg", orm_file="fountain_stone_orm.jpg", nrm_strength=0.65),
         "stone": base.make_pbr_mat("Mat_CapitolStone", "stone_albedo.jpg", color_hex="#E2DACD",
-                                   nrm_file="stone_normal.jpg", rough_file="stone_rough.jpg", nrm_strength=1.10),
+                                   nrm_file="stone_normal.jpg", orm_file="stone_orm.jpg", nrm_strength=1.10),
         "cobble": base.make_pbr_mat("Mat_ArenaCobble", "cobble_albedo.jpg",
-                                    nrm_file="cobble_normal.jpg", rough_file="cobble_rough.jpg", nrm_strength=1.65),
+                                    nrm_file="cobble_normal.jpg", orm_file="cobble_orm.jpg", nrm_strength=1.65),
         "mosaic": base.make_pbr_mat("Mat_ArenaMosaic", "mosaic_albedo.jpg",
-                                    nrm_file="mosaic_normal.jpg", rough_file="mosaic_rough.jpg", nrm_strength=1.40),
-        "gold": base.make_pbr_mat("Mat_BrassGold", color_hex="#E4BC62", nrm_file="iron_normal.jpg",
-                                  rough_file="iron_rough.jpg", metallic=0.88, nrm_strength=0.18),
-        "iron": base.make_pbr_mat("Mat_CapitolIron", color_hex="#232836", nrm_file="iron_normal.jpg",
-                                  rough_file="iron_rough.jpg", metallic=0.86, nrm_strength=0.20),
+                                    nrm_file="mosaic_normal.jpg", orm_file="mosaic_orm.jpg", nrm_strength=1.40),
+        "gold": base.make_pbr_mat("Mat_BrassGold", color_hex="#F2CA6E", nrm_file="iron_normal.jpg",
+                                  orm_file="metal_pure_orm.jpg", nrm_strength=0.18),
+        # Calibrated Substance Vol. 2 dark painted forged iron (dielectric paint #383F4E + worn metallic edges in ORM!)
+        "iron": base.make_pbr_mat("Mat_CapitolIron", color_hex="#383F4E", nrm_file="iron_normal.jpg",
+                                  orm_file="iron_painted_orm.jpg", nrm_strength=0.24),
         "roof_blue": base.make_pbr_mat("Mat_DomeSlate", "roof_blue_albedo.jpg", color_hex="#4A6488",
-                                       nrm_file="roof_blue_normal.jpg", rough_file="roof_blue_rough.jpg", nrm_strength=0.85),
+                                       nrm_file="roof_blue_normal.jpg", orm_file="roof_blue_orm.jpg", nrm_strength=0.85),
         "fire_core": base.make_pbr_mat("Mat_FlameCore", color_hex="#FFF4A8", emission_hex="#FFE055", emission_strength=6.5, roughness=0.10),
         "fire_mid": base.make_pbr_mat("Mat_FlameMid", color_hex="#FF9D1C", emission_hex="#FF8008", emission_strength=4.8, roughness=0.15),
         "fire_outer": base.make_pbr_mat("Mat_FlameOuter", color_hex="#D9380C", emission_hex="#E63B08", emission_strength=2.8, roughness=0.22),
         "coal": base.make_pbr_mat("Mat_EmberCoal", color_hex="#261412", emission_hex="#C83812", emission_strength=1.4, roughness=0.88),
         "cyan_glow": base.make_pbr_mat("Mat_SuppressCyan", color_hex="#5CEEFF", emission_hex="#2AD6FF", emission_strength=4.6, roughness=0.12),
-        "dark_metal": base.make_pbr_mat("Mat_PylonDark", color_hex="#1E283A", nrm_file="iron_normal.jpg", metallic=0.82, roughness=0.32),
+        # Calibrated Substance Vol. 2 painted cyber armor coating (dielectric #343E52 + subtle worn metallic ORM!)
+        "dark_metal": base.make_pbr_mat("Mat_PylonDark", color_hex="#343E52", nrm_file="iron_normal.jpg",
+                                        orm_file="iron_painted_orm.jpg", nrm_strength=0.22),
         "banner_red": base.make_pbr_mat("Mat_CapitolBanner", color_hex="#9E2430", roughness=0.76, double_sided=True),
-        "window_dark": base.make_pbr_mat("Mat_DrumWindow", color_hex="#1B2234", roughness=0.28, metallic=0.45),
+        "window_dark": base.make_pbr_mat("Mat_DrumWindow", color_hex="#242C3E", roughness=0.26, metallic=0.18),
     }
 
     # 1. Oversized Zero-Leak Solid Floor (R=34m disc cobble + R=11.5m central mosaic + golden brass inlay rings!)
@@ -361,11 +364,18 @@ def main():
     f = bpy.context.active_object; f.data.energy = 1.3; f.data.color = (0.64, 0.76, 1.0)
     f.rotation_euler = Euler((math.radians(54), 0, math.radians(-140)))
 
+    # Triangulate all mesh N-gons (like 64-vert floor discs) cleanly so MikkTSpace exports 100% TANGENTs!
+    for o in col.objects:
+        if o.type == "MESH":
+            bmt = bmesh.new(); bmt.from_mesh(o.data)
+            bmesh.ops.triangulate(bmt, faces=bmt.faces[:])
+            bmt.to_mesh(o.data); bmt.free(); o.data.update()
+
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB, export_format="GLB", export_yup=True, export_apply=False,
-        export_materials="EXPORT", export_texcoords=True, export_normals=True,
+        export_materials="EXPORT", export_texcoords=True, export_normals=True, export_tangents=True,
         export_image_format="JPEG", export_image_quality=88,
         export_cameras=False, export_lights=False,
     )

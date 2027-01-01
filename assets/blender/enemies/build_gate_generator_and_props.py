@@ -15,16 +15,16 @@ sys.path.insert(0, SCRIPT_DIR)
 import build_enemies_and_props as base
 
 OUT_DIR = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/public/assets/models"
-QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/plaza_polish2_qa"
+QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/pbr_orm_qa/enemies"
 os.makedirs(QA_DIR, exist_ok=True)
 
 
 def build_gate_generator():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m_armor = base.make_mat("Gen_ArmorSlate", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", rough="mech_armor_rough.jpg", metallic=0.78, nrm_strength=0.38)
-    m_dark = base.make_mat("Gen_FrameDark", "#1F2433", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.88, nrm_strength=0.18)
+    m_armor = base.make_mat("Gen_ArmorSlate", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", orm="mech_armor_orm.jpg", nrm_strength=0.38)
+    m_dark = base.make_mat("Gen_FrameDark", "#323A4C", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.20)
     m_hazard = base.make_mat("Gen_Hazard", albedo="hazard_stripe_albedo.jpg", roughness=0.58, metallic=0.12)
-    m_copper = base.make_mat("Gen_Copper", "#C47D44", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.90, nrm_strength=0.16)
+    m_copper = base.make_mat("Gen_Copper", "#E6A284", nrm="iron_normal.jpg", orm="metal_pure_orm.jpg", nrm_strength=0.16)
     m_red = base.make_mat("Gen_EnergyRed", "#FF2444", emission_hex="#FF1A3A", emission_strength=5.0, roughness=0.08)
     mats = [m_armor, m_dark, m_hazard, m_copper, m_red]
 
@@ -75,8 +75,11 @@ def build_gate_generator():
         bmc.faces.new([ring[i2], ring[i], bot_v]).material_index = 0
     base.finish_mesh("Gen_Core", bmc, [m_red], uv_scale=1.0, smooth=False)
 
+    base.triangulate_scene_meshes()
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRIPT_DIR, "prop_gate_generator.blend"))
     outp = os.path.join(OUT_DIR, "prop_gate_generator.glb")
-    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_materials='EXPORT')
+    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_materials='EXPORT', export_tangents=True, export_image_format='JPEG', export_image_quality=88)
     print(f"EXPORTED GATE GENERATOR: {outp} ({os.path.getsize(outp)//1024} KB)")
 
     # Render QA shot

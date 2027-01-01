@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyEntityOverridesToPrefab,
   ASSET_MANIFEST,
+  evaluatePrefabOverrides,
   getAllAssets,
   getAllPrefabIds,
   getAssetById,
   getPrefabById,
   HERO_ANIMATION_STRATEGIES,
+  revertEntityToPrefab,
 } from '../ecs/registry';
 import { cloneSceneDocument, SCENE_CATALOG } from '../ecs/scenes';
 import type {
@@ -13,6 +16,7 @@ import type {
   EditorGizmoMode,
   EditorInteractionMode,
   EditorLayerFlags,
+  EditorPivotMode,
   EditorSubView,
   SceneDocument,
   SceneEntityCategory,
@@ -66,6 +70,11 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
   const [interactionMode, setInteractionMode] = useState<EditorInteractionMode>('edit');
   const [gizmoMode, setGizmoMode] = useState<EditorGizmoMode>('translate');
   const [transformSpace, setTransformSpace] = useState<'world' | 'local'>('world');
+  const [pivotMode, setPivotMode] = useState<EditorPivotMode>('pivot');
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(false);
+  const [snapActive, setSnapActive] = useState<boolean>(false);
+  const [prefabVersion, setPrefabVersion] = useState<number>(0);
+  const [prefabToast, setPrefabToast] = useState<string | null>(null);
   const [layersDropdownOpen, setLayersDropdownOpen] = useState<boolean>(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -103,6 +112,9 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     loadedEntities: 0,
     colliderCount: 0,
     boundaryCount: 0,
+    hardwareLayers: 6,
+    snapActive: false,
+    pivotMode: 'pivot',
     activeClip: 'Idle',
     activeClipTime: 0,
     activeClipDuration: 1,
@@ -153,6 +165,12 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
         if (bakedRoot) {
           setExpandedNodes((prev) => ({ ...prev, [bakedRoot.id]: true }));
         }
+      },
+      onToolStateChanged: (st) => {
+        setTransformSpace(st.space);
+        setPivotMode(st.pivotMode);
+        setSnapEnabled(st.snapEnabled);
+        setSnapActive(st.snapActive);
       },
       onTelemetry: (t) => setTelemetry(t),
     });
@@ -212,6 +230,23 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     setTransformSpace((prev) => {
       const next = prev === 'world' ? 'local' : 'world';
       engineRef.current?.setTransformSpace(next);
+      return next;
+    });
+  }, []);
+
+  const handleTogglePivot = useCallback(() => {
+    setPivotMode((prev) => {
+      const next: EditorPivotMode = prev === 'pivot' ? 'center' : 'pivot';
+      engineRef.current?.setPivotMode(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleSnap = useCallback(() => {
+    setSnapEnabled((prev) => {
+      const next = !prev;
+      engineRef.current?.setSnapEnabled(next);
+      setSnapActive(next);
       return next;
     });
   }, []);
@@ -298,6 +333,45 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     () => sceneDoc.entities.find((e) => e.id === selectedNodeId) ?? null,
     [sceneDoc.entities, selectedNodeId],
   );
+  const prefabOverrideStatus = useMemo(
+    () => evaluatePrefabOverrides(selectedEntity),
+    // prefabVersion triggers re-eval after Apply to Prefab mutates prototype defaults
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedEntity, prefabVersion],
+  );
+
+  const handleRevertPrefab = useCallback(() => {
+    if (!selectedEntity || !selectedEntity.prefabId) return;
+    const reverted = revertEntityToPrefab(selectedEntity);
+    engineRef.current?.updateEntityTransform(reverted.id, reverted.transform);
+    setSelectedTransform(reverted.transform);
+    setSceneDoc((prev) => ({
+      ...prev,
+      entities: prev.entities.map((e) => (e.id === reverted.id ? reverted : e)),
+    }));
+    setPrefabToast('Reverted to Prefab (Root Pos/Rot kept)');
+    window.setTimeout(() => setPrefabToast(null), 2000);
+  }, [selectedEntity]);
+
+  const handleApplyToPrefab = useCallback(() => {
+    if (!selectedEntity || !selectedEntity.prefabId) return;
+    const targetPrefabId = selectedEntity.prefabId;
+    if (!applyEntityOverridesToPrefab(selectedEntity)) return;
+
+    // Propagate updated Prefab scale/components to all un-overridden instances (preserving every instance's root Pos/Rot!)
+    setSceneDoc((prev) => {
+      const nextEntities = prev.entities.map((ent) => {
+        if (ent.prefabId !== targetPrefabId) return ent;
+        const updated = revertEntityToPrefab(ent);
+        engineRef.current?.updateEntityTransform(updated.id, updated.transform);
+        return updated;
+      });
+      return { ...prev, entities: nextEntities };
+    });
+    setPrefabVersion((v) => v + 1);
+    setPrefabToast(`Applied to ${targetPrefabId}`);
+    window.setTimeout(() => setPrefabToast(null), 2000);
+  }, [selectedEntity]);
   const selectedTreeNode = useMemo(() => {
     for (const root of hierarchyTree) {
       if (root.id === selectedNodeId) return root;
@@ -421,9 +495,30 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                   type="button"
                   className="ed-u-btn"
                   onClick={handleToggleSpace}
+                  title="Toggle Global / Local Space (X)"
                   data-testid="editor-space-btn"
                 >
                   🌐 {transformSpace === 'world' ? 'Global' : 'Local'}
+                </button>
+
+                <button
+                  type="button"
+                  className={`ed-u-btn ${pivotMode === 'center' ? 'active' : ''}`}
+                  onClick={handleTogglePivot}
+                  title="Toggle Pivot / Bounds Center (Z)"
+                  data-testid="editor-pivot-btn"
+                >
+                  ⌖ {pivotMode === 'pivot' ? 'Pivot' : 'Center'}
+                </button>
+
+                <button
+                  type="button"
+                  className={`ed-u-btn ${snapActive || snapEnabled ? 'active' : ''}`}
+                  onClick={handleToggleSnap}
+                  title="Grid / Angle / Scale Snap (0.25m · 15° · 0.1× — Hold Ctrl)"
+                  data-testid="editor-snap-btn"
+                >
+                  🧲 {snapActive || snapEnabled ? 'Snap ON' : 'Snap'}
                 </button>
 
                 <div className="ed-layers-anchor">
@@ -433,7 +528,7 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                     onClick={() => setLayersDropdownOpen((v) => !v)}
                     data-testid="editor-layers-dropdown-btn"
                   >
-                    ⊞ Layers ({activeLayerCount}/10) ▾
+                    ⊞ Layers ({activeLayerCount}/10 · {telemetry.hardwareLayers}L HW) ▾
                   </button>
 
                   {layersDropdownOpen && (
@@ -488,7 +583,7 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
               </div>
 
               <div className="ed-cam-hint">
-                Click Pick · Drag Orbit · WASD Fly · CAM ({telemetry.cameraPos.join(', ')})
+                Click Pick · F Focus · Ctrl Snap · Z Pivot · X Space · CAM ({telemetry.cameraPos.join(', ')})
               </div>
             </div>
           )}
@@ -689,32 +784,89 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
                           </button>
                         )}
 
-                        {(['position', 'rotationDeg', 'scale'] as const).map((field) => (
-                          <div key={field} className="ed-vec-group">
-                            <label className="ed-vec-label">
-                              {field === 'position'
-                                ? 'POSITION (X / Y / Z)'
-                                : field === 'rotationDeg'
-                                  ? 'ROTATION (°)'
-                                  : 'SCALE'}
-                            </label>
-                            <div className="ed-vec-inputs">
-                              {([0, 1, 2] as const).map((axis) => (
-                                <input
-                                  key={axis}
-                                  type="number"
-                                  step={field === 'rotationDeg' ? 5 : 0.25}
-                                  value={selectedTransform[field][axis]}
-                                  onChange={(e) =>
-                                    handleNumericTransform(field, axis, e.target.value)
-                                  }
-                                  className="ed-num-input"
-                                  data-testid={`editor-input-${field}-${axis}`}
-                                />
-                              ))}
+                        {(['position', 'rotationDeg', 'scale'] as const).map((field) => {
+                          const isOverridden =
+                            field === 'scale' && prefabOverrideStatus.scaleOverridden;
+                          return (
+                            <div
+                              key={field}
+                              className={`ed-vec-group ${isOverridden ? 'ed-vec-group--override' : ''}`}
+                            >
+                              <label className="ed-vec-label">
+                                {field === 'position'
+                                  ? 'POSITION (X / Y / Z)'
+                                  : field === 'rotationDeg'
+                                    ? 'ROTATION (°)'
+                                    : 'SCALE'}
+                                {isOverridden && (
+                                  <span className="ed-override-pill" data-testid="editor-scale-override-pill">
+                                    ● OVERRIDE
+                                  </span>
+                                )}
+                              </label>
+                              <div className="ed-vec-inputs">
+                                {([0, 1, 2] as const).map((axis) => (
+                                  <input
+                                    key={axis}
+                                    type="number"
+                                    step={field === 'rotationDeg' ? 5 : 0.25}
+                                    value={selectedTransform[field][axis]}
+                                    onChange={(e) =>
+                                      handleNumericTransform(field, axis, e.target.value)
+                                    }
+                                    className="ed-num-input"
+                                    data-testid={`editor-input-${field}-${axis}`}
+                                  />
+                                ))}
+                              </div>
                             </div>
+                          );
+                        })}
+
+                        {prefabOverrideStatus.isPrefabInstance && selectedEntity && (
+                          <div className="ed-prefab-bar" data-testid="editor-prefab-bar">
+                            <div className="ed-prefab-bar__meta">
+                              <span>
+                                🧩 Prefab: <code>{selectedEntity.prefabId}</code>
+                              </span>
+                              <span className="ed-prefab-bar__rule">
+                                {prefabOverrideStatus.hasOverrides
+                                  ? `Overrides: ${[
+                                      prefabOverrideStatus.scaleOverridden ? 'Scale' : null,
+                                      ...prefabOverrideStatus.overriddenComponents,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(', ')}`
+                                  : 'Synced (Root Pos/Rot = Local)'}
+                              </span>
+                            </div>
+                            <div className="ed-prefab-bar__actions">
+                              <button
+                                type="button"
+                                className="ed-btn ed-btn--sm ed-btn--ghost"
+                                disabled={!prefabOverrideStatus.hasOverrides}
+                                onClick={handleRevertPrefab}
+                                data-testid="editor-prefab-revert"
+                              >
+                                ↺ Revert
+                              </button>
+                              <button
+                                type="button"
+                                className="ed-btn ed-btn--sm ed-btn--cyan"
+                                disabled={!prefabOverrideStatus.hasOverrides}
+                                onClick={handleApplyToPrefab}
+                                data-testid="editor-prefab-apply"
+                              >
+                                ⬆ Apply to Prefab
+                              </button>
+                            </div>
+                            {prefabToast && (
+                              <div className="ed-prefab-toast" data-testid="editor-prefab-toast">
+                                ✓ {prefabToast}
+                              </div>
+                            )}
                           </div>
-                        ))}
+                        )}
 
                         {selectedEntity && (
                           <>

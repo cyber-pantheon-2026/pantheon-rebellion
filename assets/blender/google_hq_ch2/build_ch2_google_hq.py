@@ -26,11 +26,11 @@ KIT_DIR = "/media/zhuelly/Project/Developer/VideoIdea/learn/3d/Modular Sci-Fi Me
 OUT_BLEND = os.path.join(SCRIPT_DIR, "ch2_google_hq.blend")
 OUT_GLB = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/public/assets/models/ch2_google_hq.glb"
 OUT_COLLIDERS = os.path.join(SCRIPT_DIR, "ch2_colliders.json")
-QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/google_hq_ch2_qa"
+QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/pbr_orm_qa/hq"
 os.makedirs(QA_DIR, exist_ok=True)
 
 
-def make_scifi_tex_mat(name, base_jpg, nrm_jpg, roughness=0.38, metallic=0.52, nrm_strength=0.95):
+def make_scifi_tex_mat(name, base_jpg, nrm_jpg, orm_jpg=None, roughness=0.38, metallic=0.52, nrm_strength=0.95):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree; nt.nodes.clear()
@@ -38,9 +38,10 @@ def make_scifi_tex_mat(name, base_jpg, nrm_jpg, roughness=0.38, metallic=0.52, n
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
-    ta = nt.nodes.new("ShaderNodeTexImage")
-    ia = bpy.data.images.load(os.path.join(TEX_DIR, base_jpg), check_existing=True); ia.pack(); ta.image = ia
-    nt.links.new(ta.outputs["Color"], bsdf.inputs["Base Color"])
+    if base_jpg:
+        ta = nt.nodes.new("ShaderNodeTexImage")
+        ia = bpy.data.images.load(os.path.join(TEX_DIR, base_jpg), check_existing=True); ia.pack(); ta.image = ia
+        nt.links.new(ta.outputs["Color"], bsdf.inputs["Base Color"])
     if nrm_jpg:
         tn = nt.nodes.new("ShaderNodeTexImage")
         inrm = bpy.data.images.load(os.path.join(TEX_DIR, nrm_jpg), check_existing=True)
@@ -48,6 +49,17 @@ def make_scifi_tex_mat(name, base_jpg, nrm_jpg, roughness=0.38, metallic=0.52, n
         nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = nrm_strength
         nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    if orm_jpg:
+        torm = nt.nodes.new("ShaderNodeTexImage")
+        iorm = bpy.data.images.load(os.path.join(TEX_DIR, orm_jpg), check_existing=True)
+        iorm.colorspace_settings.name = "Non-Color"; iorm.pack(); torm.image = iorm
+        sep = nt.nodes.new("ShaderNodeSeparateColor"); sep.mode = "RGB"
+        nt.links.new(torm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        gltf_out = nt.nodes.new("ShaderNodeGroup")
+        gltf_out.node_tree = base.ensure_gltf_output_group()
+        nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
@@ -122,23 +134,19 @@ def main():
     col = base.get_col("GoogleHQ_CH2")
 
     # Compact sleek pearl-white & cool-titanium PBRs from CC0 Modular Sci-Fi MegaKit!
-    m_trim1 = make_scifi_tex_mat("SciFi_Trim1", "T_Trim_01_BaseColor.jpg", "T_Trim_01_Normal.jpg", roughness=0.34, metallic=0.52)
-    m_trim2 = make_scifi_tex_mat("SciFi_Trim2_Blue", "T_Trim_02_BaseColor_Blue.jpg", "T_Trim_02_Normal.jpg", roughness=0.28, metallic=0.45)
-    m_trim3 = make_scifi_tex_mat("SciFi_Trim3_Pearl", "T_Trim_03_BaseColor.jpg", "T_Trim_03_Normal.jpg", roughness=0.26, metallic=0.38)
-    m_pad = make_scifi_tex_mat("SciFi_PaddedWall", "T_PaddedWall_BaseColor.jpg", "T_PaddedWall_Normal.jpg", roughness=0.40, metallic=0.16, nrm_strength=0.95)
-    # Replace NASA-orange albedo with crisp pearl-white campus wall while keeping geometric padded panel Normal!
-    pnt = m_pad.node_tree
-    pbsdf = next(n for n in pnt.nodes if n.type == "BSDF_PRINCIPLED")
-    for lnk in list(pbsdf.inputs["Base Color"].links):
-        pnt.links.remove(lnk)
+    # Compact sleek pearl-white & cool-titanium PBRs with native CC0 glTF 2.0 ORM maps!
+    m_trim1 = make_scifi_tex_mat("SciFi_Trim1", "T_Trim_01_BaseColor.jpg", "T_Trim_01_Normal.jpg", orm_jpg="T_Trim_01_ORM.jpg")
+    m_trim2 = make_scifi_tex_mat("SciFi_Trim2_Blue", "T_Trim_02_BaseColor_Blue.jpg", "T_Trim_02_Normal.jpg", orm_jpg="T_Trim_02_ORM.jpg")
+    m_trim3 = make_scifi_tex_mat("SciFi_Trim3_Pearl", "T_Trim_03_BaseColor.jpg", "T_Trim_03_Normal.jpg", orm_jpg="T_Trim_03_ORM.jpg")
+    m_pad = make_scifi_tex_mat("SciFi_PaddedWall", None, "T_PaddedWall_Normal.jpg", orm_jpg="T_PaddedWall_ORM.jpg", nrm_strength=0.95)
+    # Crisp pearl-white campus wall albedo paired with native CC0 geometric padded panel Normal + ORM!
+    pbsdf = next(n for n in m_pad.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     pbsdf.inputs["Base Color"].default_value = (*base.srgb("#DFE7F0"), 1.0)
-    for img in list(bpy.data.images):
-        if "T_PaddedWall_BaseColor" in img.name:
-            bpy.data.images.remove(img)
     m_glass = make_emissive_mat("SciFi_AtriumGlass", "#C2E3FF", strength=0.36, alpha=0.32)
-    m_white = base.make_pbr_mat("SciFi_PearlWhite", color_hex="#EBF0F6", roughness=0.28, metallic=0.22)
-    m_slate = base.make_pbr_mat("SciFi_DarkTitanium", color_hex="#232D3F", roughness=0.32, metallic=0.72)
-    m_wall_light = base.make_pbr_mat("SciFi_CampusWall", color_hex="#DCE4EE", roughness=0.38, metallic=0.14)
+    m_white = base.make_pbr_mat("SciFi_PearlWhite", color_hex="#EBF0F6", roughness=0.28, metallic=0.16)
+    # Substance PBR Vol. 2 calibrated dark satin titanium coating (dielectric #354259, M=0.28 — ZERO black-metal muddiness!)
+    m_slate = base.make_pbr_mat("SciFi_DarkTitanium", color_hex="#354259", roughness=0.30, metallic=0.28)
+    m_wall_light = base.make_pbr_mat("SciFi_CampusWall", color_hex="#DCE4EE", roughness=0.38, metallic=0.12)
     # Google 4-color iconic glowing accent light strips (saturated so AgX never washes to pastel!)
     g_colors = [
         make_emissive_mat("G_Glow_Blue", "#1A68FF", strength=2.4),
@@ -341,12 +349,22 @@ def main():
             print(f"  [WARN] removing broken external image ref: {img.filepath}")
             bpy.data.images.remove(img)
 
+    # Triangulate any N-gon faces across meshes so MikkTSpace tangents export 100%!
+    tri_done = set()
+    for o in col.objects:
+        if o.type == "MESH" and o.data.name not in tri_done and o.data.uv_layers:
+            tri_done.add(o.data.name)
+            if any(len(p.vertices) > 4 for p in o.data.polygons):
+                bmt = bmesh.new(); bmt.from_mesh(o.data)
+                bmesh.ops.triangulate(bmt, faces=bmt.faces[:])
+                bmt.to_mesh(o.data); bmt.free(); o.data.update()
+
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB, export_format="GLB", export_yup=True, export_apply=False,
-        export_materials="EXPORT", export_texcoords=True, export_normals=True,
-        export_image_format="AUTO", export_cameras=False, export_lights=False,
+        export_materials="EXPORT", export_texcoords=True, export_normals=True, export_tangents=True,
+        export_image_format="JPEG", export_image_quality=88, export_cameras=False, export_lights=False,
     )
     print(f"EXPORTED ch2_google_hq.glb -> {os.path.getsize(OUT_GLB)/1024/1024:.2f} MB")
 

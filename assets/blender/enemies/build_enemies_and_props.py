@@ -17,7 +17,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TEX_DIR = os.path.join(SCRIPT_DIR, "textures_pbr")
 PLAZA_TEX = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/assets/blender/plaza_ch1/textures_pbr"
 OUT_DIR = "/media/zhuelly/Project/Developer/VideoIdea/website/pantheon-rebellion/public/assets/models"
-QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/enemies_qa"
+QA_DIR = "/home/zhuelly/.gemini/antigravity/brain/38620d1c-829c-4d6c-80f2-bb917dc0c879/scratch/pbr_orm_qa/enemies"
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(QA_DIR, exist_ok=True)
 
@@ -27,7 +27,16 @@ def srgb(h):
     return tuple((c/12.92 if c <= 0.04045 else ((c+0.055)/1.055)**2.4) for c in [int(h[i:i+2],16)/255.0 for i in (0,2,4)])
 
 
-def make_mat(name, color_hex="#FFFFFF", albedo=None, nrm=None, rough=None, metallic=0.0, roughness=0.5,
+def ensure_gltf_output_group():
+    name = "glTF Material Output"
+    ng = bpy.data.node_groups.get(name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, "ShaderNodeTree")
+        ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    return ng
+
+
+def make_mat(name, color_hex="#FFFFFF", albedo=None, nrm=None, rough=None, orm=None, metallic=0.0, roughness=0.5,
              emission_hex=None, emission_strength=0.0, nrm_strength=0.9):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -54,10 +63,27 @@ def make_mat(name, color_hex="#FFFFFF", albedo=None, nrm=None, rough=None, metal
         nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = nrm_strength
         nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
-    if rough:
+    if orm:
+        torm = load_img(orm, True)
+        sep = nt.nodes.new("ShaderNodeSeparateColor"); sep.mode = 'RGB'
+        nt.links.new(torm.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+        gltf_out = nt.nodes.new("ShaderNodeGroup")
+        gltf_out.node_tree = ensure_gltf_output_group()
+        nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
+    elif rough:
         nt.links.new(load_img(rough, True).outputs["Color"], bsdf.inputs["Roughness"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
+
+
+def triangulate_scene_meshes():
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and o.data.uv_layers and any(len(p.vertices) > 4 for p in o.data.polygons):
+            bmt = bmesh.new(); bmt.from_mesh(o.data)
+            bmesh.ops.triangulate(bmt, faces=bmt.faces[:])
+            bmt.to_mesh(o.data); bmt.free(); o.data.update()
 
 
 def box_uv(bm, scale=1.2):
@@ -144,10 +170,10 @@ def make_action_nla(arm, name, frames_poses):
 # ---------------------------------------------------------------------------
 def build_drone_bot():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m_armor = make_mat("Drone_ArmorWhite", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", rough="mech_armor_rough.jpg", metallic=0.72, nrm_strength=0.42)
-    m_dark = make_mat("Drone_FrameDark", "#252B3B", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.86, nrm_strength=0.18)
+    m_armor = make_mat("Drone_ArmorWhite", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", orm="mech_armor_orm.jpg", nrm_strength=0.42)
+    m_dark = make_mat("Drone_FrameDark", "#364054", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.20)
     m_red = make_mat("Drone_RedEye", "#FF2E4C", emission_hex="#FF2244", emission_strength=4.2, roughness=0.1)
-    m_gold = make_mat("Drone_TrimGold", "#E6B85C", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.90, nrm_strength=0.18)
+    m_gold = make_mat("Drone_TrimGold", "#F2CA6E", nrm="iron_normal.jpg", orm="metal_pure_orm.jpg", nrm_strength=0.18)
     m_thr = make_mat("Drone_Thruster", "#3CE6FF", emission_hex="#3CE6FF", emission_strength=3.0, roughness=0.15)
     mats = [m_armor, m_dark, m_red, m_gold, m_thr]
 
@@ -217,8 +243,11 @@ def build_drone_bot():
         (14, {"Body": ((0,0,0), (0,0,0))}),
     ])
 
+    triangulate_scene_meshes()
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRIPT_DIR, "enemy_drone_bot.blend"))
     outp = os.path.join(OUT_DIR, "enemy_drone_bot.glb")
-    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_skins=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_nla_strips=True, export_materials='EXPORT')
+    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_skins=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_nla_strips=True, export_materials='EXPORT', export_tangents=True, export_image_format='JPEG', export_image_quality=88)
     print(f"EXPORTED DRONE: {outp} ({os.path.getsize(outp)//1024} KB)")
     render_preview("drone.png", arm, (1.6, -2.5, 1.5), (0, 0, 1.15))
 
@@ -228,11 +257,11 @@ def build_drone_bot():
 # ---------------------------------------------------------------------------
 def build_heavy_mech():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m_armor = make_mat("Mech_ArmorWhite", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", rough="mech_armor_rough.jpg", metallic=0.76, nrm_strength=0.40)
-    m_dark = make_mat("Mech_FrameDark", "#1D2230", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.88, nrm_strength=0.18)
+    m_armor = make_mat("Mech_ArmorWhite", albedo="mech_armor_albedo.jpg", nrm="mech_armor_normal.jpg", orm="mech_armor_orm.jpg", nrm_strength=0.40)
+    m_dark = make_mat("Mech_FrameDark", "#30384A", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.20)
     m_red = make_mat("Mech_RedEye", "#FF2444", emission_hex="#FF1E42", emission_strength=4.5, roughness=0.08)
-    m_trim = make_mat("Mech_CrimsonAccent", "#C82842", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.55, nrm_strength=0.18)
-    m_gold = make_mat("Mech_Gold", "#E6B85C", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.92, nrm_strength=0.18)
+    m_trim = make_mat("Mech_CrimsonAccent", "#C82842", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.18)
+    m_gold = make_mat("Mech_Gold", "#F2CA6E", nrm="iron_normal.jpg", orm="metal_pure_orm.jpg", nrm_strength=0.18)
     mats = [m_armor, m_dark, m_red, m_trim, m_gold]
 
     # Torso & head (faces -Y!)
@@ -310,8 +339,11 @@ def build_heavy_mech():
         (16, {"Torso": ((0,0,0),(0,0,0))}),
     ])
 
+    triangulate_scene_meshes()
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRIPT_DIR, "enemy_heavy_mech.blend"))
     outp = os.path.join(OUT_DIR, "enemy_heavy_mech.glb")
-    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_skins=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_nla_strips=True, export_materials='EXPORT')
+    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_skins=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_nla_strips=True, export_materials='EXPORT', export_tangents=True, export_image_format='JPEG', export_image_quality=88)
     print(f"EXPORTED HEAVY MECH: {outp} ({os.path.getsize(outp)//1024} KB)")
     render_preview("mech.png", arm, (2.2, -3.4, 1.55), (0, 0, 1.05))
 
@@ -321,9 +353,9 @@ def build_heavy_mech():
 # ---------------------------------------------------------------------------
 def build_wood_crate():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m_wood = make_mat("Crate_Planks", albedo="crate_wood_albedo.jpg", nrm="crate_wood_normal.jpg", rough="crate_wood_rough.jpg", nrm_strength=0.55)
-    m_trim = make_mat("Crate_Frame", albedo="wood_albedo.jpg", nrm="wood_normal.jpg", rough="wood_rough.jpg", nrm_strength=0.50)
-    m_iron = make_mat("Crate_Iron", "#2E3545", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.86, nrm_strength=0.16)
+    m_wood = make_mat("Crate_Planks", albedo="crate_wood_albedo.jpg", nrm="crate_wood_normal.jpg", orm="crate_wood_orm.jpg", nrm_strength=0.55)
+    m_trim = make_mat("Crate_Frame", albedo="wood_albedo.jpg", nrm="wood_normal.jpg", orm="wood_orm.jpg", nrm_strength=0.50)
+    m_iron = make_mat("Crate_Iron", "#3E4658", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.18)
     m_heal = make_mat("Crate_Emblem", "#38E8A8", emission_hex="#2CE098", emission_strength=1.6, roughness=0.35)
     bm = bmesh.new()
     # Recessed inner wooden box (0.86m) + thick raised border framing + solid nailed lid + diagonal cross-braces + iron corner plates!
@@ -349,8 +381,11 @@ def build_wood_crate():
     for dpos, ds in (((0, -0.468, 0.48), (0.24, 0.02, 0.06)), ((0, -0.468, 0.48), (0.06, 0.02, 0.24)), ((0, 0, 0.935), (0.26, 0.07, 0.02)), ((0, 0, 0.935), (0.07, 0.26, 0.02))):
         add_bev_box(bm, dpos, ds, mat_idx=3, bevel=0.005)
     finish_mesh("Supply_Crate", bm, [m_wood, m_trim, m_iron, m_heal], uv_scale=1.0, smooth=False)
+    triangulate_scene_meshes()
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRIPT_DIR, "prop_wood_crate.blend"))
     outp = os.path.join(OUT_DIR, "prop_wood_crate.glb")
-    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_materials='EXPORT')
+    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_yup=True, export_materials='EXPORT', export_tangents=True, export_image_format='JPEG', export_image_quality=88)
     print(f"EXPORTED CRATE: {outp} ({os.path.getsize(outp)//1024} KB)")
     render_preview("crate.png", None, (1.45, -1.55, 1.05), (0, 0, 0.46))
 
@@ -360,8 +395,8 @@ def build_wood_crate():
 # ---------------------------------------------------------------------------
 def build_wood_barrel():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m_wood = make_mat("Barrel_Oak", albedo="wood_albedo.jpg", nrm="wood_normal.jpg", rough="wood_rough.jpg", nrm_strength=0.55)
-    m_iron = make_mat("Barrel_Hoop", "#2A3040", nrm="iron_normal.jpg", rough="iron_rough.jpg", metallic=0.88, nrm_strength=0.16)
+    m_wood = make_mat("Barrel_Oak", albedo="wood_albedo.jpg", nrm="wood_normal.jpg", orm="wood_orm.jpg", nrm_strength=0.55)
+    m_iron = make_mat("Barrel_Hoop", "#3D4556", nrm="iron_normal.jpg", orm="iron_painted_orm.jpg", nrm_strength=0.18)
     m_cork = make_mat("Barrel_Cork", "#9C734C", roughness=0.92)
     bm = bmesh.new()
     # Curved staved barrel lathe profile
@@ -379,8 +414,11 @@ def build_wood_barrel():
         add_cyl(bm, (0, 0, hz), hr, hr, 0.065, segs=24, mat_idx=1)
     add_cyl(bm, (0.10, -0.06, 0.93), 0.045, 0.040, 0.05, segs=10, mat_idx=2)
     finish_mesh("Oak_Barrel", bm, [m_wood, m_iron, m_cork], uv_scale=1.1, smooth=True)
+    triangulate_scene_meshes()
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRIPT_DIR, "prop_wood_barrel.blend"))
     outp = os.path.join(OUT_DIR, "prop_wood_barrel.glb")
-    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_materials='EXPORT', export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=outp, export_format='GLB', export_materials='EXPORT', export_yup=True, export_tangents=True, export_image_format='JPEG', export_image_quality=88)
     print(f"EXPORTED BARREL: {outp} ({os.path.getsize(outp)//1024} KB)")
     render_preview("barrel.png", None, (1.35, -1.45, 0.95), (0, 0, 0.46))
 

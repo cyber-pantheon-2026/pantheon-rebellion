@@ -1,5 +1,5 @@
 import rawAssetManifest from '../data/asset.json';
-import type { AssetEntry, AssetManifest, PrefabEntry } from './types';
+import type { AssetEntry, AssetManifest, PrefabEntry, SceneEntityDef } from './types';
 
 /**
  * Canonical key-value Asset & Prefab Registry backed directly by 3D Artist's
@@ -13,6 +13,125 @@ export function getAssetById(id: string): AssetEntry | undefined {
 
 export function getPrefabById(id: string): PrefabEntry | undefined {
   return ASSET_MANIFEST.prefabs[id];
+}
+
+export function getPrefabDefaultScale(prefabId: string): [number, number, number] {
+  const pref = getPrefabById(prefabId);
+  const s = pref?.components?.Transform?.scale;
+  if (Array.isArray(s) && s.length === 3) {
+    return [Number(s[0]) || 1, Number(s[1]) || 1, Number(s[2]) || 1];
+  }
+  return [1, 1, 1];
+}
+
+export interface PrefabOverrideStatus {
+  isPrefabInstance: boolean;
+  hasOverrides: boolean;
+  scaleOverridden: boolean;
+  overriddenComponents: string[];
+}
+
+/**
+ * Unity 6 Prefab Override Evaluation:
+ * - Root `position` and `rotationDeg` are NEVER considered Prefab overrides!
+ * - Only non-root `scale` divergence or modified `components` produce sparse overrides.
+ */
+export function evaluatePrefabOverrides(entity: SceneEntityDef | null): PrefabOverrideStatus {
+  if (!entity || !entity.prefabId) {
+    return {
+      isPrefabInstance: false,
+      hasOverrides: false,
+      scaleOverridden: false,
+      overriddenComponents: [],
+    };
+  }
+  const pref = getPrefabById(entity.prefabId);
+  if (!pref) {
+    return {
+      isPrefabInstance: false,
+      hasOverrides: false,
+      scaleOverridden: false,
+      overriddenComponents: [],
+    };
+  }
+
+  const defScale = getPrefabDefaultScale(entity.prefabId);
+  const scaleOverridden =
+    Math.abs(entity.transform.scale[0] - defScale[0]) > 0.002 ||
+    Math.abs(entity.transform.scale[1] - defScale[1]) > 0.002 ||
+    Math.abs(entity.transform.scale[2] - defScale[2]) > 0.002;
+
+  const overriddenComponents: string[] = [];
+  const allKeys = new Set([
+    ...Object.keys(pref.components ?? {}),
+    ...Object.keys(entity.components ?? {}),
+  ]);
+  for (const key of allKeys) {
+    if (key === 'Transform') continue;
+    const baseVal = JSON.stringify(pref.components?.[key] ?? null);
+    const curVal = JSON.stringify(entity.components?.[key] ?? null);
+    if (baseVal !== curVal) {
+      overriddenComponents.push(key);
+    }
+  }
+
+  return {
+    isPrefabInstance: true,
+    hasOverrides: scaleOverridden || overriddenComponents.length > 0,
+    scaleOverridden,
+    overriddenComponents,
+  };
+}
+
+/**
+ * Unity 6 "Apply to Prefab": writes explicit scale + non-root component values back into the
+ * Prefab prototype (NEVER touches root position/rotation!).
+ */
+export function applyEntityOverridesToPrefab(entity: SceneEntityDef): boolean {
+  if (!entity.prefabId) return false;
+  const pref = getPrefabById(entity.prefabId);
+  if (!pref) return false;
+  const nextScale: [number, number, number] = [...entity.transform.scale];
+  pref.components = {
+    ...pref.components,
+    Transform: {
+      ...(pref.components.Transform ?? {}),
+      scale: nextScale,
+    },
+  };
+  for (const [k, v] of Object.entries(entity.components)) {
+    if (k === 'Transform') continue;
+    if (v && typeof v === 'object') {
+      pref.components[k] = { ...(v as Record<string, unknown>) };
+    }
+  }
+  return true;
+}
+
+/**
+ * Unity 6 "Revert": restores scale & non-root components from Prefab defaults while
+ * strictly preserving the instance's unique root position and rotationDeg!
+ */
+export function revertEntityToPrefab(entity: SceneEntityDef): SceneEntityDef {
+  if (!entity.prefabId) return entity;
+  const pref = getPrefabById(entity.prefabId);
+  if (!pref) return entity;
+  const defScale = getPrefabDefaultScale(entity.prefabId);
+  const restoredComponents: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(pref.components)) {
+    restoredComponents[k] =
+      v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+  }
+  return {
+    ...entity,
+    transform: {
+      position: [...entity.transform.position] as [number, number, number],
+      rotationDeg: [...entity.transform.rotationDeg] as [number, number, number],
+      scale: defScale,
+    },
+    components: restoredComponents,
+    prefabOverrides: undefined,
+  };
 }
 
 export function getAllAssets(): AssetEntry[] {

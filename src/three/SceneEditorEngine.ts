@@ -7,6 +7,7 @@ import type {
   EditorGizmoMode,
   EditorInteractionMode,
   EditorLayerFlags,
+  EditorPivotMode,
   EditorSubView,
   SceneDocument,
   SceneEntityDef,
@@ -17,7 +18,18 @@ import type { HeroId, MaterialDebugMode } from '../types/game';
 import { UnityDebugVisualizer } from './debugVisualizer';
 import { loadHeroModel, type HeroAnimName, type HeroModelHandle } from './heroModels';
 import { QuarksVfxRig } from './quarksVfx';
-import { createSafePostPipeline, createSkyStudioEnvironment, upgradeMaterialVisuals } from './visualPipeline';
+import {
+  configureEditorCameraLayers,
+  configureEditorRaycasterLayers,
+  RENDER_LAYERS,
+  setObjectLayerRecursive,
+} from './renderLayers';
+import {
+  createSafePostPipeline,
+  createSkyStudioEnvironment,
+  setSharedPrimoSunDirection,
+  upgradeMaterialVisuals,
+} from './visualPipeline';
 import { VolumetricLightRig } from './volumetricLighting';
 import { createSafeWebGLRenderer } from './webglFactory';
 
@@ -29,6 +41,9 @@ export interface EditorTelemetry {
   loadedEntities: number;
   colliderCount: number;
   boundaryCount: number;
+  hardwareLayers: number;
+  snapActive: boolean;
+  pivotMode: EditorPivotMode;
   activeClip: string;
   activeClipTime: number;
   activeClipDuration: number;
@@ -40,6 +55,12 @@ export interface SceneEditorCallbacks {
   onSelectEntity: (entityId: string | null, transform?: EcsTransform | null) => void;
   onEntityTransformChanged: (entityId: string, transform: EcsTransform) => void;
   onHierarchyChanged?: (tree: SceneHierarchyNode[]) => void;
+  onToolStateChanged?: (state: {
+    space: 'world' | 'local';
+    pivotMode: EditorPivotMode;
+    snapEnabled: boolean;
+    snapActive: boolean;
+  }) => void;
   onTelemetry: (telemetry: EditorTelemetry) => void;
 }
 
@@ -69,6 +90,18 @@ export class SceneEditorEngine {
   private hierarchyTree: SceneHierarchyNode[] = [];
   private gizmoWasDragging = false;
   private transformSpace: 'world' | 'local' = 'world';
+  private pivotMode: EditorPivotMode = 'pivot';
+  private snapEnabled = false;
+  private ctrlSnapHeld = false;
+  private readonly centerProxy = new THREE.Group();
+  private centerDragState: {
+    proxyStartPos: THREE.Vector3;
+    proxyStartQuat: THREE.Quaternion;
+    proxyStartScale: THREE.Vector3;
+    objStartPos: THREE.Vector3;
+    objStartQuat: THREE.Quaternion;
+    objStartScale: THREE.Vector3;
+  } | null = null;
   private selectionBox: THREE.BoxHelper | null = null;
   private volumetricRig: VolumetricLightRig | null = null;
   private quarksVfx: QuarksVfxRig | null = null;
@@ -144,12 +177,14 @@ export class SceneEditorEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.info.autoReset = false;
     this.container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(54, w / h, 0.1, 450);
+    configureEditorCameraLayers(this.camera);
+    configureEditorRaycasterLayers(this.raycaster);
     this.camera.position.set(16, 14, 28);
     this.applyCameraEuler();
 
@@ -166,10 +201,17 @@ export class SceneEditorEngine {
     this.scene.add(this.hemiLight, this.dirLight, this.dirLight.target);
 
     this.gridHelper.position.y = 0.01;
+    setObjectLayerRecursive(this.gridHelper, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
+    setObjectLayerRecursive(this.axesHelper, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.gridHelper, this.axesHelper);
+
+    this.centerProxy.name = 'Editor_Center_Pivot_Proxy';
+    setObjectLayerRecursive(this.centerProxy, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
+    this.scene.add(this.centerProxy);
 
     this.sceneRoot.name = 'Editor_Scene_Root';
     this.scene.add(this.sceneRoot);
+    setObjectLayerRecursive(this.debugViz.root, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.scene.add(this.debugViz.root);
     this.debugViz.setShowColliders(true);
 
@@ -195,22 +237,66 @@ export class SceneEditorEngine {
     this.viewerRoot.add(pedestal, ring, this.turntableGroup);
     this.scene.add(this.viewerRoot);
 
-    // TransformControls for Edit Mode
+    // TransformControls for Edit Mode (with Unity 6 Grid/Angle/Scale Snap + Pivot/Center Proxy!)
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
     this.transformControls.setMode('translate');
     this.transformControls.setSize(0.85);
     this.transformControls.getHelper().visible = false;
+    setObjectLayerRecursive(this.transformControls.getHelper(), RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.transformControls.enabled = false;
     this.transformControls.addEventListener('dragging-changed', (ev) => {
       if (ev.value) {
         this.draggingLook = false;
         this.gizmoWasDragging = true;
+        if (this.pivotMode === 'center' && this.selectedEntityId) {
+          const obj = this.selectableObjects.get(this.selectedEntityId);
+          if (obj) {
+            this.centerDragState = {
+              proxyStartPos: this.centerProxy.position.clone(),
+              proxyStartQuat: this.centerProxy.quaternion.clone(),
+              proxyStartScale: this.centerProxy.scale.clone(),
+              objStartPos: obj.position.clone(),
+              objStartQuat: obj.quaternion.clone(),
+              objStartScale: obj.scale.clone(),
+            };
+          }
+        }
+      } else {
+        this.centerDragState = null;
+        if (this.pivotMode === 'center' && this.selectedEntityId) {
+          const obj = this.selectableObjects.get(this.selectedEntityId);
+          if (obj) this.syncCenterProxyToObject(obj);
+        }
       }
     });
     this.transformControls.addEventListener('objectChange', () => {
       if (!this.selectedEntityId) return;
       const obj = this.selectableObjects.get(this.selectedEntityId);
       if (!obj) return;
+
+      if (this.pivotMode === 'center' && this.centerDragState) {
+        const st = this.centerDragState;
+        const deltaPos = this.centerProxy.position.clone().sub(st.proxyStartPos);
+        const deltaQuat = this.centerProxy.quaternion
+          .clone()
+          .multiply(st.proxyStartQuat.clone().invert());
+        const scaleRatio = new THREE.Vector3(
+          st.proxyStartScale.x !== 0 ? this.centerProxy.scale.x / st.proxyStartScale.x : 1,
+          st.proxyStartScale.y !== 0 ? this.centerProxy.scale.y / st.proxyStartScale.y : 1,
+          st.proxyStartScale.z !== 0 ? this.centerProxy.scale.z / st.proxyStartScale.z : 1,
+        );
+        const relOffset = st.objStartPos.clone().sub(st.proxyStartPos);
+        relOffset.multiply(scaleRatio).applyQuaternion(deltaQuat);
+        obj.position.copy(st.proxyStartPos).add(deltaPos).add(relOffset);
+        obj.quaternion.copy(deltaQuat).multiply(st.objStartQuat);
+        obj.scale.set(
+          st.objStartScale.x * scaleRatio.x,
+          st.objStartScale.y * scaleRatio.y,
+          st.objStartScale.z * scaleRatio.z,
+        );
+        obj.updateMatrixWorld();
+      }
+
       this.selectionBox?.update();
       const nextTransform = this.readObjectTransform(obj);
       const def = this.entityDefs.get(this.selectedEntityId);
@@ -226,11 +312,12 @@ export class SceneEditorEngine {
     });
     this.scene.add(this.transformControls.getHelper());
 
-    // Post-processing pipeline (multisampling: 0 for 60FPS!)
+    // Post-processing pipeline (HalfFloatType + AgX + multisampling: 0 for 60FPS!)
     this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.06, true);
 
     this.quarksVfx = new QuarksVfxRig(this.scene, '#ffbe76');
     this.quarksVfx.setCenter(0, 4.5, 0);
+    setObjectLayerRecursive(this.quarksVfx.batchRenderer, RENDER_LAYERS.VFX_TRANSPARENT);
 
     this.bindEvents();
     this.lastTs = performance.now();
@@ -247,8 +334,9 @@ export class SceneEditorEngine {
 
     this.scene.background = new THREE.Color(doc.skyTopHex);
     this.hemiLight.intensity = Math.max(0.55, doc.ambientIntensity * 1.4);
+    setSharedPrimoSunDirection(new THREE.Vector3(22, 24, 16).normalize());
 
-    // Rebuild volumetric god-ray shafts matched to scene mood
+    // Rebuild volumetric god-ray shafts matched to scene mood (Layer 3: VFX_TRANSPARENT)
     if (this.volumetricRig) {
       this.scene.remove(this.volumetricRig.group);
       this.volumetricRig.dispose();
@@ -262,11 +350,13 @@ export class SceneEditorEngine {
       height: doc.sceneId === 'google_hq' ? 20 : 28,
       opacity: 0.14,
     });
+    setObjectLayerRecursive(this.volumetricRig.group, RENDER_LAYERS.VFX_TRANSPARENT);
     this.volumetricRig.group.visible = this.layers.volumetric && this.subView === 'scene';
     this.scene.add(this.volumetricRig.group);
 
-    // Rebuild ALL collision layers + boundaries (Red Walls, Orange Platforms, Purple Ceilings, Magenta World/Perimeter Clamps!)
+    // Rebuild ALL collision layers + boundaries (Layer 5: EDITOR_GIZMO_DEBUG)
     this.debugViz.rebuildStaticColliders(doc.colliders.circles, doc.colliders.boxes);
+    setObjectLayerRecursive(this.debugViz.root, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
     this.debugViz.setShowColliders(this.layers.colliders && this.subView === 'scene');
 
     // Frame camera cleanly INSIDE each arena with unobstructed panoramic overview
@@ -287,6 +377,11 @@ export class SceneEditorEngine {
     if (this.materialMode !== 'lit') {
       this.debugViz.applyMaterialDebugMode(this.scene, this.materialMode);
     }
+    // Zero-stutter async shader precompilation after scene mounts
+    if (typeof this.renderer.compileAsync === 'function') {
+      await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+    }
+    if (this.disposed || gen !== this.loadGeneration) return;
     this.loadingLabel = null;
     this.emitTelemetryNow();
   }
@@ -356,6 +451,17 @@ export class SceneEditorEngine {
     });
     this.applyTransformToObject(root, ent.transform);
     root.visible = ent.visible;
+
+    // Assign Unity 6 6-layer hardware culling bit by entity category
+    const layerBit =
+      ent.category === 'baked'
+        ? RENDER_LAYERS.DEFAULT_STATIC
+        : ent.category === 'living'
+          ? RENDER_LAYERS.CHARACTERS_DYNAMIC
+          : ent.category === 'prop'
+            ? RENDER_LAYERS.PROPS_DESTRUCTIBLE
+            : RENDER_LAYERS.EDITOR_GIZMO_DEBUG;
+    setObjectLayerRecursive(root, layerBit);
 
     this.sceneRoot.add(root);
     this.entityObjects.set(ent.id, root);
@@ -597,6 +703,55 @@ export class SceneEditorEngine {
   public setTransformSpace(space: 'world' | 'local'): void {
     this.transformSpace = space;
     this.transformControls.setSpace(space);
+    this.emitToolStateChanged();
+  }
+
+  public setSnapEnabled(enabled: boolean): void {
+    this.snapEnabled = enabled;
+    this.syncTransformSnap();
+    this.emitToolStateChanged();
+  }
+
+  public isSnapActive(): boolean {
+    return this.snapEnabled !== this.ctrlSnapHeld;
+  }
+
+  private syncTransformSnap(): void {
+    const active = this.isSnapActive();
+    if (active) {
+      this.transformControls.setTranslationSnap(0.25);
+      this.transformControls.setRotationSnap(THREE.MathUtils.degToRad(15));
+      this.transformControls.setScaleSnap(0.1);
+    } else {
+      this.transformControls.setTranslationSnap(null);
+      this.transformControls.setRotationSnap(null);
+      this.transformControls.setScaleSnap(null);
+    }
+  }
+
+  public setPivotMode(mode: EditorPivotMode): void {
+    this.pivotMode = mode;
+    this.selectEntity(this.selectedEntityId);
+    this.emitToolStateChanged();
+  }
+
+  private emitToolStateChanged(): void {
+    this.callbacks.onToolStateChanged?.({
+      space: this.transformSpace,
+      pivotMode: this.pivotMode,
+      snapEnabled: this.snapEnabled,
+      snapActive: this.isSnapActive(),
+    });
+  }
+
+  private syncCenterProxyToObject(obj: THREE.Object3D): void {
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = box.isEmpty() ? obj.position.clone() : box.getCenter(new THREE.Vector3());
+    this.centerProxy.position.copy(center);
+    this.centerProxy.quaternion.copy(obj.quaternion);
+    this.centerProxy.scale.copy(obj.scale);
+    this.centerProxy.updateMatrixWorld(true);
   }
 
   public selectEntity(entityId: string | null): void {
@@ -606,6 +761,7 @@ export class SceneEditorEngine {
       this.selectionBox.dispose();
       this.selectionBox = null;
     }
+    this.centerDragState = null;
     this.transformControls.detach();
     this.transformControls.getHelper().visible = false;
     this.transformControls.enabled = false;
@@ -615,12 +771,19 @@ export class SceneEditorEngine {
       const obj = this.selectableObjects.get(entityId);
       if (obj) {
         this.selectionBox = new THREE.BoxHelper(obj, 0x38bdf8);
+        setObjectLayerRecursive(this.selectionBox, RENDER_LAYERS.EDITOR_GIZMO_DEBUG);
         this.scene.add(this.selectionBox);
         selectedTransform = this.readObjectTransform(obj);
         if (this.interactionMode === 'edit') {
-          this.transformControls.attach(obj);
+          if (this.pivotMode === 'center') {
+            this.syncCenterProxyToObject(obj);
+            this.transformControls.attach(this.centerProxy);
+          } else {
+            this.transformControls.attach(obj);
+          }
           this.transformControls.setMode(this.gizmoMode);
           this.transformControls.setSpace(this.transformSpace);
+          this.syncTransformSnap();
           this.transformControls.getHelper().visible = true;
           this.transformControls.enabled = true;
         }
@@ -632,12 +795,21 @@ export class SceneEditorEngine {
   public focusEntity(entityId: string): void {
     const obj = this.selectableObjects.get(entityId);
     if (!obj) return;
+    obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
-    const center = box.isEmpty() ? obj.position.clone() : box.getCenter(new THREE.Vector3());
-    const size = box.isEmpty() ? new THREE.Vector3(3, 3, 3) : box.getSize(new THREE.Vector3());
-    const dist = Math.max(4.5, Math.min(28, size.length() * 1.15));
-    this.camera.position.set(center.x + dist * 0.55, center.y + dist * 0.42, center.z + dist * 0.72);
-    this.lookCameraAt(center);
+    const sphere = new THREE.Sphere();
+    if (box.isEmpty()) {
+      sphere.center.copy(obj.position);
+      sphere.radius = 2.0;
+    } else {
+      box.getBoundingSphere(sphere);
+    }
+    const halfFovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+    const idealDist = (Math.max(0.8, sphere.radius) / Math.sin(halfFovRad)) * 1.15;
+    const dist = THREE.MathUtils.clamp(idealDist, 3.8, 42);
+    const viewDir = new THREE.Vector3(0.52, 0.38, 0.76).normalize();
+    this.camera.position.copy(sphere.center).addScaledVector(viewDir, dist);
+    this.lookCameraAt(sphere.center);
   }
 
   private lookCameraAt(target: THREE.Vector3): void {
@@ -673,6 +845,15 @@ export class SceneEditorEngine {
       this.volumetricRig.group.visible = inScene && this.layers.volumetric;
     }
     this.quarksVfx?.setVisible(this.layers.quarks);
+
+    // Sync hardware 6-layer camera culling mask alongside per-category toggles
+    if (inScene && (this.layers.volumetric || this.layers.quarks)) {
+      this.camera.layers.enable(RENDER_LAYERS.VFX_TRANSPARENT);
+    } else if (!inScene && this.layers.quarks) {
+      this.camera.layers.enable(RENDER_LAYERS.VFX_TRANSPARENT);
+    } else {
+      this.camera.layers.disable(RENDER_LAYERS.VFX_TRANSPARENT);
+    }
 
     for (const [id, obj] of this.entityObjects.entries()) {
       const def = this.entityDefs.get(id);
@@ -952,6 +1133,9 @@ export class SceneEditorEngine {
       loadedEntities: this.entityObjects.size,
       colliderCount,
       boundaryCount,
+      hardwareLayers: 6,
+      snapActive: this.isSnapActive(),
+      pivotMode: this.pivotMode,
       activeClip: this.viewerActiveClip,
       activeClipTime: 0,
       activeClipDuration: 1,
@@ -964,6 +1148,32 @@ export class SceneEditorEngine {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     this.keys.add(e.code);
+
+    if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+      if (!this.ctrlSnapHeld) {
+        this.ctrlSnapHeld = true;
+        this.syncTransformSnap();
+        this.emitToolStateChanged();
+      }
+      return;
+    }
+
+    if (this.subView === 'scene') {
+      if (e.code === 'KeyF' && this.selectedEntityId) {
+        e.preventDefault();
+        this.focusEntity(this.selectedEntityId);
+        return;
+      }
+      if (e.code === 'KeyX' && !e.repeat) {
+        this.setTransformSpace(this.transformSpace === 'world' ? 'local' : 'world');
+        return;
+      }
+      if (e.code === 'KeyZ' && !e.ctrlKey && !e.metaKey && !e.repeat) {
+        this.setPivotMode(this.pivotMode === 'pivot' ? 'center' : 'pivot');
+        return;
+      }
+    }
+
     if (this.interactionMode === 'edit' && this.selectedEntityId) {
       if (e.code === 'Digit1') this.setGizmoMode('translate');
       else if (e.code === 'Digit2') this.setGizmoMode('rotate');
@@ -973,6 +1183,13 @@ export class SceneEditorEngine {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
+    if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+      if (this.ctrlSnapHeld) {
+        this.ctrlSnapHeld = false;
+        this.syncTransformSnap();
+        this.emitToolStateChanged();
+      }
+    }
   };
 
   private onPointerDown = (e: PointerEvent): void => {
