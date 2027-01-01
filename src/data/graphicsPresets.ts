@@ -11,6 +11,7 @@ export const GRAPHICS_PRESET_TABLE: Record<ConcreteGraphicsPreset, GraphicsFineS
   lowest: {
     renderResolution: 0.6,
     shadowQuality: 'off',
+    msaaSamples: 0,
     antiAliasing: 'off',
     postProcessing: false,
     bloomQuality: 'off',
@@ -22,6 +23,7 @@ export const GRAPHICS_PRESET_TABLE: Record<ConcreteGraphicsPreset, GraphicsFineS
   low: {
     renderResolution: 0.8,
     shadowQuality: 'low',
+    msaaSamples: 0,
     antiAliasing: 'fxaa',
     postProcessing: false,
     bloomQuality: 'off',
@@ -33,7 +35,8 @@ export const GRAPHICS_PRESET_TABLE: Record<ConcreteGraphicsPreset, GraphicsFineS
   medium: {
     renderResolution: 1.0,
     shadowQuality: 'medium',
-    antiAliasing: 'fxaa',
+    msaaSamples: 2,
+    antiAliasing: 'smaa',
     postProcessing: true,
     bloomQuality: 'low',
     volumetricQuality: 'low',
@@ -44,6 +47,7 @@ export const GRAPHICS_PRESET_TABLE: Record<ConcreteGraphicsPreset, GraphicsFineS
   high: {
     renderResolution: 1.25,
     shadowQuality: 'medium',
+    msaaSamples: 4,
     antiAliasing: 'smaa',
     postProcessing: true,
     bloomQuality: 'high',
@@ -55,6 +59,7 @@ export const GRAPHICS_PRESET_TABLE: Record<ConcreteGraphicsPreset, GraphicsFineS
   ultra: {
     renderResolution: 1.5,
     shadowQuality: 'high',
+    msaaSamples: 4,
     antiAliasing: 'smaa',
     postProcessing: true,
     bloomQuality: 'high',
@@ -85,6 +90,7 @@ export function detectMatchingPreset(settings: GraphicsFineSettings): GraphicsPr
     if (
       settings.renderResolution === p.renderResolution &&
       settings.shadowQuality === p.shadowQuality &&
+      settings.msaaSamples === p.msaaSamples &&
       settings.antiAliasing === p.antiAliasing &&
       settings.postProcessing === p.postProcessing &&
       settings.bloomQuality === p.bloomQuality &&

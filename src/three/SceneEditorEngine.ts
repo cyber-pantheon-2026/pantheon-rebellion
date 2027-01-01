@@ -27,6 +27,7 @@ import {
 import {
   createSafePostPipeline,
   createSkyStudioEnvironment,
+  isSoftwareRenderer,
   setSharedPrimoSunDirection,
   upgradeMaterialVisuals,
 } from './visualPipeline';
@@ -49,6 +50,7 @@ export interface EditorTelemetry {
   activeClipDuration: number;
   availableClips: string[];
   loadingLabel: string | null;
+  postPipelineLabel: string;
 }
 
 export interface SceneEditorCallbacks {
@@ -173,8 +175,9 @@ export class SceneEditorEngine {
 
     const { renderer, tier } = createSafeWebGLRenderer(true);
     this.renderer = renderer;
+    const softwareGpu = isSoftwareRenderer(this.renderer);
     this.renderer.setSize(w, h, false);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGpu ? 1.0 : 2.0));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -324,8 +327,9 @@ export class SceneEditorEngine {
     });
     this.scene.add(this.transformControls.getHelper());
 
-    // Post-processing pipeline (HalfFloatType + AgX + multisampling: 0 for 60FPS!)
-    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.06, true);
+    // AAA Multi-Layer AA + Linear HDR Post-Processing Pipeline (MSAA 4x hw + AgX + SMAA HIGH)
+    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.06, true, 'smaa', 4);
+    this.post.setSize(w, h);
 
     this.quarksVfx = new QuarksVfxRig(this.scene, '#ffbe76');
     this.quarksVfx.setCenter(0, 4.5, 0);
@@ -620,7 +624,8 @@ export class SceneEditorEngine {
         : assetId.includes('chatgpt')
           ? 'chatgpt'
           : 'deepseek';
-      const rig = await loadHeroModel(heroId, 4);
+      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const rig = await loadHeroModel(heroId, maxAniso, this.post.getMultisampling() > 0);
       rig.playAnim('Idle', true);
       rig.update(0.016, 0, false, 0);
       return rig.root;
@@ -1033,7 +1038,8 @@ export class SceneEditorEngine {
     this.emitTelemetryNow();
 
     try {
-      const rig = await loadHeroModel(heroId, 4);
+      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const rig = await loadHeroModel(heroId, maxAniso, this.post.getMultisampling() > 0);
       if (this.disposed || gen !== this.loadGeneration) {
         rig.dispose();
         return;
@@ -1198,6 +1204,7 @@ export class SceneEditorEngine {
       activeClipDuration: 1,
       availableClips: this.viewerAvailableClips,
       loadingLabel: this.loadingLabel,
+      postPipelineLabel: this.post.getPipelineLabel(),
     });
   }
 

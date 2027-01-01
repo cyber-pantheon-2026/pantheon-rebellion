@@ -120,6 +120,7 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
     activeClipDuration: 1,
     availableClips: [],
     loadingLabel: 'Booting 3D Scene Editor...',
+    postPipelineLabel: 'pmndrs/postprocessing (MSAA 4× + SMAA HIGH)',
   });
 
   const allAssets = useMemo(() => getAllAssets(), []);
@@ -1116,7 +1117,7 @@ export const SceneEditorView: React.FC<SceneEditorViewProps> = ({ onBackTitle })
               <div className="ed-asset-card">
                 <div className="ed-kv-grid">
                   <span>Post-FX</span>
-                  <strong>pmndrs/postprocessing (MSAA 0)</strong>
+                  <strong>{telemetry.postPipelineLabel}</strong>
                   <span>VFX Engine</span>
                   <strong>three.quarks BatchedRenderer</strong>
                   <span>Volumetrics</span>

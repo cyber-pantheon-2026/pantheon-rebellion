@@ -2,14 +2,19 @@ import * as THREE from 'three';
 import {
   BloomEffect,
   BrightnessContrastEffect,
+  EdgeDetectionMode,
   EffectComposer,
   EffectPass,
+  FXAAEffect,
   HueSaturationEffect,
   RenderPass,
+  SMAAEffect,
+  SMAAPreset,
   ToneMappingEffect,
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
+import type { AntiAliasingMode, MsaaSamplesMode } from '../types/game';
 import type { WebGLFallbackTier } from './webglFactory';
 
 export type ProceduralSurfaceKind = 'stone' | 'asphalt' | 'marble' | 'metal' | 'fabric';
@@ -400,10 +405,37 @@ export interface SafePostPipeline {
   setSize: (w: number, h: number) => void;
   setGamma: (gamma: number) => void;
   setEnabled: (enabled: boolean) => void;
+  setAntiAliasing: (mode: AntiAliasingMode) => void;
+  getAntiAliasing: () => AntiAliasingMode;
+  setMsaaSamples: (samples: MsaaSamplesMode) => void;
+  getRequestedMsaaSamples: () => MsaaSamplesMode;
+  getMultisampling: () => number;
+  getPipelineLabel: () => string;
   setBloomIntensity?: (intensity: number) => void;
   isEnabled: () => boolean;
   dispose: () => void;
   readonly usingComposer: boolean;
+}
+
+/**
+ * Syncs WebGL2 hardware Alpha-to-Coverage (`alphaToCoverage`) across all alpha-cutout
+ * character materials (VRM hair strands, ribbons, lace, floating tiara) when MSAA is active.
+ */
+export function syncCutoutAlphaToCoverage(root: THREE.Object3D, msaaActive: boolean): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.alphaTest > 0 || m.userData.__hasCutoutAlpha) {
+        m.userData.__hasCutoutAlpha = true;
+        if (m.alphaToCoverage !== msaaActive) {
+          m.alphaToCoverage = msaaActive;
+          m.needsUpdate = true;
+        }
+      }
+    }
+  });
 }
 
 export function getWebGLRendererName(renderer: THREE.WebGLRenderer): string {
@@ -434,15 +466,20 @@ export function createSafePostPipeline(
   tier: WebGLFallbackTier,
   baseExposure = 1.06,
   initialEnabled = true,
+  initialAaMode: AntiAliasingMode = 'smaa',
+  initialMsaaSamples: MsaaSamplesMode = 4,
 ): SafePostPipeline {
   let gammaFactor = 1.0;
+  let currentAaMode: AntiAliasingMode = initialAaMode;
+  let requestedMsaa: MsaaSamplesMode = initialMsaaSamples;
   const applyExposure = () => {
     renderer.toneMappingExposure = baseExposure * gammaFactor;
   };
   applyExposure();
 
-  const software = tier !== 'ideal' || isSoftwareRenderer(renderer);
-  if (software) {
+  // Only bypass EffectComposer entirely on degraded WebGL1 fallback tiers.
+  // On SwiftShader / software WebGL2 we keep EffectComposer with multisampling=0 + SMAA/FXAA!
+  if (tier !== 'ideal') {
     renderer.toneMapping = THREE.AgXToneMapping;
     return {
       usingComposer: false,
@@ -453,19 +490,36 @@ export function createSafePostPipeline(
         applyExposure();
       },
       setEnabled: () => {},
+      setAntiAliasing: (mode) => {
+        currentAaMode = mode;
+      },
+      getAntiAliasing: () => currentAaMode,
+      setMsaaSamples: (samples) => {
+        requestedMsaa = samples;
+      },
+      getRequestedMsaaSamples: () => requestedMsaa,
+      getMultisampling: () => 0,
+      getPipelineLabel: () => 'Direct WebGL (Native AA)',
       isEnabled: () => false,
       dispose: () => {},
     };
   }
 
+  const software = isSoftwareRenderer(renderer);
+  const isWebGL2 = renderer.capabilities.isWebGL2;
+  const maxHwSamples = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0;
+  const computeTargetSamples = (samples: MsaaSamplesMode): number =>
+    !software && isWebGL2 && samples > 0 ? Math.min(samples, maxHwSamples) : 0;
+
   try {
-    // AAA LINEAR HDR PIPELINE:
+    // AAA LINEAR HDR + MULTI-LAYER AA PIPELINE:
     // 1) frameBufferType: HalfFloatType preserves HDR > 1.0 values for crisp Bloom & AgX
-    // 2) multisampling: 0 kills WebGL2 MSAA resolve stalls on Linux/Wayland & integrated GPUs
-    // 3) renderer.toneMapping = NoToneMapping while Composer is active -> ZERO double ToneMapping!
+    // 2) Configurable Hardware WebGL2 MSAA (0/2x/4x, clamped to maxSamples; 0 on SwiftShader)
+    // 3) Dedicated Post-AgX SMAA (HIGH + Color Edge Detection) / FXAA pass on crisp LDR edges
+    // 4) renderer.toneMapping = NoToneMapping while Composer is active -> ZERO double ToneMapping!
     const composer = new EffectComposer(renderer, {
       frameBufferType: THREE.HalfFloatType,
-      multisampling: 0,
+      multisampling: computeTargetSamples(initialMsaaSamples),
     });
     const renderPass = new RenderPass(scene, camera);
     const bloom = new BloomEffect({
@@ -490,9 +544,42 @@ export function createSafePostPipeline(
     const toneMapping = new ToneMappingEffect({
       mode: ToneMappingMode.AGX,
     });
-    const effectPass = new EffectPass(camera, bloom, colorGrade, saturation, vignette, toneMapping);
+    const hdrPass = new EffectPass(camera, bloom, colorGrade, saturation, vignette, toneMapping);
+
+    const smaaEffect = new SMAAEffect({
+      preset: SMAAPreset.HIGH,
+      edgeDetectionMode: EdgeDetectionMode.COLOR,
+    });
+    const smaaPass = new EffectPass(camera, smaaEffect);
+
+    const fxaaEffect = new FXAAEffect();
+    const fxaaPass = new EffectPass(camera, fxaaEffect);
+
     composer.addPass(renderPass);
-    composer.addPass(effectPass);
+    composer.addPass(hdrPass);
+    composer.addPass(smaaPass);
+    composer.addPass(fxaaPass);
+    // Explicitly manage renderToScreen so live AA mode toggling NEVER leaves a dangling target!
+    composer.autoRenderToScreen = false;
+
+    const syncMsaaSamples = (samples: MsaaSamplesMode) => {
+      requestedMsaa = samples;
+      const targetSamples = computeTargetSamples(samples);
+      if (composer.multisampling !== targetSamples) {
+        composer.multisampling = targetSamples;
+      }
+    };
+
+    const syncAntiAliasing = (mode: AntiAliasingMode) => {
+      currentAaMode = mode;
+      smaaPass.enabled = mode === 'smaa';
+      fxaaPass.enabled = mode === 'fxaa';
+      hdrPass.renderToScreen = mode === 'off';
+      smaaPass.renderToScreen = mode === 'smaa';
+      fxaaPass.renderToScreen = mode === 'fxaa';
+    };
+    syncMsaaSamples(initialMsaaSamples);
+    syncAntiAliasing(initialAaMode);
 
     let enabled = initialEnabled;
     const syncToneMappingMode = (composerActive: boolean) => {
@@ -533,6 +620,28 @@ export function createSafePostPipeline(
         enabled = flag;
         syncToneMappingMode(enabled);
       },
+      setAntiAliasing: (mode) => {
+        syncAntiAliasing(mode);
+      },
+      getAntiAliasing: () => currentAaMode,
+      setMsaaSamples: (samples) => {
+        syncMsaaSamples(samples);
+      },
+      getRequestedMsaaSamples: () => requestedMsaa,
+      getMultisampling: () => (enabled ? composer.multisampling : 0),
+      getPipelineLabel: () => {
+        if (!enabled) return 'Direct WebGL (Native AA)';
+        const msaa = composer.multisampling;
+        const aaTag =
+          currentAaMode === 'smaa'
+            ? 'SMAA HIGH'
+            : currentAaMode === 'fxaa'
+              ? 'FXAA'
+              : 'AA Off';
+        return msaa > 0
+          ? `pmndrs/postprocessing (MSAA ${msaa}× + ${aaTag})`
+          : `pmndrs/postprocessing (${aaTag})`;
+      },
       setBloomIntensity: (val) => {
         bloom.intensity = Math.max(0, val);
       },
@@ -553,6 +662,16 @@ export function createSafePostPipeline(
         applyExposure();
       },
       setEnabled: () => {},
+      setAntiAliasing: (mode) => {
+        currentAaMode = mode;
+      },
+      getAntiAliasing: () => currentAaMode,
+      setMsaaSamples: (samples) => {
+        requestedMsaa = samples;
+      },
+      getRequestedMsaaSamples: () => requestedMsaa,
+      getMultisampling: () => 0,
+      getPipelineLabel: () => 'Direct WebGL (Native AA)',
       isEnabled: () => false,
       dispose: () => {},
     };

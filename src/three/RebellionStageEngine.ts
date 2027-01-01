@@ -61,6 +61,7 @@ import {
   isSoftwareRenderer,
   setSharedPrimoSunDirection,
   snapSunShadowToTarget,
+  syncCutoutAlphaToCoverage,
   upgradeMaterialVisuals,
   type SafePostPipeline,
 } from './visualPipeline';
@@ -242,6 +243,10 @@ export interface StageEngineDebugApi {
     shadowEnabled: boolean;
     shadowMapSize: number;
     postEnabled: boolean;
+    antiAliasing: string;
+    requestedMsaaSamples: number;
+    multisampling: number;
+    pipelineLabel: string;
     volumetricVisible: boolean;
     quarksVisible: boolean;
     autoPerfGuard: boolean;
@@ -560,7 +565,7 @@ export class RebellionStageEngine {
       this.autoPerfActive = true;
     }
 
-    const maxDpr = this.quality === 'high' ? 1.5 : this.quality === 'medium' ? 1.25 : 1.0;
+    const maxDpr = this.quality === 'high' ? 2.0 : this.quality === 'medium' ? 1.75 : 1.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGpu ? 1.0 : maxDpr));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -601,7 +606,9 @@ export class RebellionStageEngine {
       this.camera,
       tier,
       1.06,
-      !softwareGpu && this.quality !== 'low',
+      settings.postProcessing ?? this.quality !== 'low',
+      settings.antiAliasing ?? 'smaa',
+      settings.msaaSamples ?? 2,
     );
     this.applySettings(settings);
 
@@ -834,7 +841,7 @@ export class RebellionStageEngine {
 
     const softwareGpu = isSoftwareRenderer(this.renderer);
     const effectiveLow = quality === 'low' || autoTriggered || softwareGpu;
-    const maxDpr = effectiveLow ? 1.0 : quality === 'high' ? 1.5 : 1.25;
+    const maxDpr = effectiveLow ? 1.0 : quality === 'high' ? 2.0 : 1.75;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 
     const rect = this.container.getBoundingClientRect();
@@ -842,6 +849,10 @@ export class RebellionStageEngine {
     const h = Math.max(2, Math.floor(rect.height || window.innerHeight));
     this.post.setSize(w, h);
     this.post.setEnabled(!effectiveLow);
+    const msaaActive = this.post.getMultisampling() > 0;
+    for (const rig of this.heroRigs.values()) {
+      syncCutoutAlphaToCoverage(rig.root, msaaActive);
+    }
 
     // Keep crisp 1024 dusk shadows ON even under Auto-Perf / LOW (only disable heavy post-processing & high DPR)!
     this.renderer.shadowMap.enabled = true;
@@ -861,11 +872,13 @@ export class RebellionStageEngine {
 
     this.post.setGamma(settings.gamma);
 
-    // 1. Render Resolution (live pixelRatio + composer resize)
+    // 1. Render Resolution (live pixelRatio + composer resize; full up to 2.0x DPR on hardware HiDPI!)
     const softwareGpu = isSoftwareRenderer(this.renderer);
     const resScale = settings.renderResolution ?? 1.0;
-    const baseDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const targetDpr = Math.max(0.5, Math.min(2.25, baseDpr * resScale));
+    const baseDpr = Math.min(window.devicePixelRatio || 1, softwareGpu ? 1.0 : 2.0);
+    const targetDpr = softwareGpu
+      ? Math.max(0.6, Math.min(1.0, resScale))
+      : Math.max(0.5, Math.min(2.0, baseDpr * resScale));
     this.renderer.setPixelRatio(targetDpr);
 
     const rect = this.container.getBoundingClientRect();
@@ -890,12 +903,20 @@ export class RebellionStageEngine {
       }
     }
 
-    // 3. Post-Processing + Bloom Intensity
-    const wantPost = (settings.postProcessing ?? true) && !softwareGpu;
+    // 3. Multi-Layer Anti-Aliasing (Hardware MSAA 0/2x/4x + Post-AgX SMAA HIGH / FXAA) + Post-Processing + Bloom
+    const aaMode = settings.antiAliasing ?? 'smaa';
+    const msaaSamples = settings.msaaSamples ?? 2;
+    this.post.setMsaaSamples(msaaSamples);
+    this.post.setAntiAliasing(aaMode);
+    const wantPost = settings.postProcessing ?? true;
     this.post.setEnabled(wantPost);
     const bloomQ = settings.bloomQuality ?? 'low';
     const bloomVal = bloomQ === 'off' ? 0 : bloomQ === 'high' ? 0.56 : 0.28;
     this.post.setBloomIntensity?.(bloomVal);
+    const msaaActive = this.post.getMultisampling() > 0;
+    for (const rig of this.heroRigs.values()) {
+      syncCutoutAlphaToCoverage(rig.root, msaaActive);
+    }
 
     // 4. Volumetric Light Shafts (off / low / high)
     const volQ = settings.volumetricQuality ?? 'low';
@@ -1772,10 +1793,11 @@ export class RebellionStageEngine {
 
   private async loadHeroesAsync(): Promise<void> {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const msaaActive = this.post.getMultisampling() > 0;
     const toLoad: HeroId[] = this.partnerHero
       ? [this.activeHero, this.partnerHero]
       : [this.activeHero];
-    const rigs = await Promise.all(toLoad.map((id) => loadHeroModel(id, maxAniso)));
+    const rigs = await Promise.all(toLoad.map((id) => loadHeroModel(id, maxAniso, msaaActive)));
     if (this.disposed) {
       rigs.forEach((r) => r.dispose());
       return;
@@ -5182,6 +5204,10 @@ export class RebellionStageEngine {
         shadowEnabled: this.renderer.shadowMap.enabled,
         shadowMapSize: this.renderer.shadowMap.enabled ? this.activeShadowMapSize : 0,
         postEnabled: this.post.isEnabled(),
+        antiAliasing: this.post.getAntiAliasing(),
+        requestedMsaaSamples: this.post.getRequestedMsaaSamples(),
+        multisampling: this.post.getMultisampling(),
+        pipelineLabel: this.post.getPipelineLabel(),
         volumetricVisible: this.volumetricRig ? this.volumetricRig.group.visible : false,
         quarksVisible: this.quarksVfx ? this.quarksVfx.batchRenderer.visible : false,
         autoPerfGuard: this.autoPerfGuard,

@@ -15,6 +15,7 @@ import type {
   GraphicsPresetId,
   Locale,
   LocalizedText,
+  MsaaSamplesMode,
   RenderResolutionScale,
   ShadowQualityLevel,
 } from '../types/game';
@@ -55,7 +56,14 @@ const L = {
   shadowLow: { 'zh-TW': '低 (512)', en: 'Low (512)', ja: '低 (512)' },
   shadowMed: { 'zh-TW': '中 (1024)', en: 'Medium (1024)', ja: '中 (1024)' },
   shadowHigh: { 'zh-TW': '高 (2048)', en: 'High (2048)', ja: '高 (2048)' },
-  antiAliasing: { 'zh-TW': '反鋸齒', en: 'Anti-Aliasing', ja: 'アンチエイリアス' },
+  msaaSamples: { 'zh-TW': '硬體多重採樣 (MSAA)', en: 'Hardware MSAA', ja: 'ハードウェア MSAA' },
+  msaaOff: { 'zh-TW': '關閉 (Off)', en: 'Off', ja: 'オフ (Off)' },
+  msaaHint: {
+    'zh-TW': '需 WebGL2 硬體 GPU 支援；軟體渲染器將自動關閉以維持流暢',
+    en: 'Requires WebGL2 hardware GPU; automatically disabled on software renderers',
+    ja: 'WebGL2 ハードウェアGPU対応（ソフトウェア描画時は自動無効）',
+  },
+  antiAliasing: { 'zh-TW': '後處理反鋸齒', en: 'Post Anti-Aliasing', ja: 'ポストアンチエイリアス' },
   postProcessing: { 'zh-TW': '後處理特效', en: 'Post-Processing', ja: 'ポストプロセス' },
   bloom: { 'zh-TW': '泛光效果', en: 'Bloom', ja: 'ブルーム' },
   volumetric: { 'zh-TW': '體積光束', en: 'Volumetric Lighting', ja: 'ボリュメトリック光' },
@@ -118,7 +126,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
     const nextFine: GraphicsFineSettings = {
       renderResolution: settings.renderResolution ?? 1.0,
       shadowQuality: settings.shadowQuality ?? 'medium',
-      antiAliasing: settings.antiAliasing ?? 'fxaa',
+      msaaSamples: settings.msaaSamples ?? 2,
+      antiAliasing: settings.antiAliasing ?? 'smaa',
       postProcessing: settings.postProcessing ?? true,
       bloomQuality: settings.bloomQuality ?? 'low',
       volumetricQuality: settings.volumetricQuality ?? 'low',
@@ -263,12 +272,32 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
                 </select>
               </div>
 
+              <div className="gs-ribbon" title={pickText(L.msaaHint, locale)}>
+                <span className="gs-ribbon-label">{pickText(L.msaaSamples, locale)}</span>
+                <span className="gs-ribbon-star" aria-hidden="true">✦</span>
+                <select
+                  className="gs-select"
+                  value={String(settings.msaaSamples ?? 2)}
+                  onChange={(e) =>
+                    handleFineGraphicsChange(
+                      'msaaSamples',
+                      Number(e.target.value) as MsaaSamplesMode,
+                    )
+                  }
+                  data-testid="opt-select-msaa"
+                >
+                  <option value="0">{pickText(L.msaaOff, locale)}</option>
+                  <option value="2">2× MSAA</option>
+                  <option value="4">4× MSAA</option>
+                </select>
+              </div>
+
               <div className="gs-ribbon">
                 <span className="gs-ribbon-label">{pickText(L.antiAliasing, locale)}</span>
                 <span className="gs-ribbon-star" aria-hidden="true">✦</span>
                 <select
                   className="gs-select"
-                  value={settings.antiAliasing ?? 'fxaa'}
+                  value={settings.antiAliasing ?? 'smaa'}
                   onChange={(e) =>
                     handleFineGraphicsChange('antiAliasing', e.target.value as AntiAliasingMode)
                   }

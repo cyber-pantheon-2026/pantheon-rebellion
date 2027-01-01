@@ -56,7 +56,18 @@ function enhanceHeroMaterials(
   maxAniso: number,
   rimColorHex: number,
   isVrm = false,
+  enableAlphaToCoverage = false,
 ): void {
+  const aniso = Math.min(8, Math.max(1, maxAniso));
+  const configureTex = (tex?: THREE.Texture | null) => {
+    if (!tex) return;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = aniso;
+    tex.needsUpdate = true;
+  };
+
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = true;
@@ -74,13 +85,33 @@ function enhanceHeroMaterials(
             celStyle: 'character',
             rimColorHex,
             rimStrength: 0.54,
-            maxAniso,
+            maxAniso: aniso,
           });
         } else {
-          const std = m as THREE.MeshStandardMaterial;
-          if (std.map) {
-            std.map.anisotropy = Math.min(8, maxAniso);
-            std.map.needsUpdate = true;
+          // VRM MToon / PBR materials: enforce crisp trilinear mipmaps + anisotropic filtering
+          // so fine hair strands, ribbons, lace, and floating crowns never shimmer or sparkle!
+          const matAny = m as unknown as {
+            map?: THREE.Texture | null;
+            shadeMultiplyTexture?: THREE.Texture | null;
+            normalMap?: THREE.Texture | null;
+            emissiveMap?: THREE.Texture | null;
+            roughnessMap?: THREE.Texture | null;
+            matcapTexture?: THREE.Texture | null;
+          };
+          configureTex(matAny.map);
+          configureTex(matAny.shadeMultiplyTexture);
+          configureTex(matAny.normalMap);
+          configureTex(matAny.emissiveMap);
+          configureTex(matAny.roughnessMap);
+          configureTex(matAny.matcapTexture);
+        }
+
+        // Enable WebGL2 Alpha-to-Coverage on cutout hair/lace/tiara meshes when hardware MSAA is active
+        if (m.alphaTest > 0) {
+          m.userData.__hasCutoutAlpha = true;
+          if (m.alphaToCoverage !== enableAlphaToCoverage) {
+            m.alphaToCoverage = enableAlphaToCoverage;
+            m.needsUpdate = true;
           }
         }
       }
@@ -298,6 +329,7 @@ async function loadVrmWithMixamoRig(
   modelRoot: THREE.Group,
   accentNum: number,
   maxAniso: number,
+  enableAlphaToCoverage = false,
 ): Promise<HeroModelHandle | null> {
   try {
     const [vrmRes, animRes, weaponTemplate] = await Promise.all([
@@ -326,7 +358,7 @@ async function loadVrmWithMixamoRig(
     const scale = pack.targetHeight / height;
     vrm.scene.scale.setScalar(scale);
     vrm.scene.position.y = -box.min.y * scale;
-    enhanceHeroMaterials(vrm.scene, maxAniso, accentNum, true);
+    enhanceHeroMaterials(vrm.scene, maxAniso, accentNum, true, enableAlphaToCoverage);
 
     let wandPivot: THREE.Group | null = null;
     let spinTarget: THREE.Object3D | null = null;
@@ -339,11 +371,11 @@ async function loadVrmWithMixamoRig(
         const wObj = weaponTemplate.clone(true);
         wObj.scale.setScalar(pack.weapon.scale);
         wObj.position.set(0, pack.weapon.offsetY, 0);
-        enhanceHeroMaterials(wObj, maxAniso, accentNum, false);
+        enhanceHeroMaterials(wObj, maxAniso, accentNum, false, enableAlphaToCoverage);
         wandPivot.add(wObj);
       } else if (heroId === 'gemini') {
         const fb = buildFallbackStarlightWand();
-        enhanceHeroMaterials(fb.wandGroup, maxAniso, accentNum, false);
+        enhanceHeroMaterials(fb.wandGroup, maxAniso, accentNum, false, enableAlphaToCoverage);
         wandPivot.add(fb.wandGroup);
         spinTarget = fb.spinTarget;
       }
@@ -536,7 +568,8 @@ async function loadVrmWithMixamoRig(
 
 export async function loadHeroModel(
   heroId: HeroId,
-  maxAniso = 4,
+  maxAniso = 8,
+  enableAlphaToCoverage = false,
 ): Promise<HeroModelHandle> {
   const root = new THREE.Group();
   const modelRoot = new THREE.Group();
@@ -547,7 +580,15 @@ export async function loadHeroModel(
   // 0. Unified Commercial VRM + Mixamo Anim Pack Pipeline (DeepSeek / Gemini / ChatGPT!)
   const vrmPack = VRM_HERO_PACKS[heroId];
   if (vrmPack?.enabled) {
-    const vrmRig = await loadVrmWithMixamoRig(heroId, vrmPack, root, modelRoot, def.accentNum, maxAniso);
+    const vrmRig = await loadVrmWithMixamoRig(
+      heroId,
+      vrmPack,
+      root,
+      modelRoot,
+      def.accentNum,
+      maxAniso,
+      enableAlphaToCoverage,
+    );
     if (vrmRig) return vrmRig;
   }
 
@@ -564,7 +605,7 @@ export async function loadHeroModel(
       scene.scale.setScalar(scale);
       scene.position.y = -box.min.y * scale;
       scene.rotation.y = 0;
-      enhanceHeroMaterials(scene, maxAniso, def.accentNum, false);
+      enhanceHeroMaterials(scene, maxAniso, def.accentNum, false, enableAlphaToCoverage);
       modelRoot.add(scene);
 
       let haloMesh: THREE.Object3D | null = null;

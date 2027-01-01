@@ -7,6 +7,7 @@ import type {
   GraphicsQuality,
   HeroId,
   Locale,
+  MsaaSamplesMode,
   SaveSlotData,
   SaveStoreState,
   StageId,
@@ -99,6 +100,11 @@ function normalizeQuality(q: unknown): GraphicsQuality {
   return 'medium';
 }
 
+function normalizeMsaa(m: unknown): MsaaSamplesMode {
+  if (m === 0 || m === 2 || m === 4) return m;
+  return 2;
+}
+
 export function loadSaveStore(): SaveStoreState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -116,6 +122,7 @@ export function loadSaveStore(): SaveStoreState {
       ...(parsed.settings ?? {}),
       graphicsPreset: normalizePreset(parsed.settings?.graphicsPreset),
       quality: normalizeQuality(parsed.settings?.quality),
+      msaaSamples: normalizeMsaa(parsed.settings?.msaaSamples),
     };
     const hydrateSlot = (slotId: 1 | 2 | 3): SaveSlotData => {
       const rawSlot = parsed.slots?.[slotId];

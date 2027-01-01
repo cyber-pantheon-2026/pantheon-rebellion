@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getStageDef } from '../data/gameData';
-import type { HeroId, StageId } from '../types/game';
+import type { AntiAliasingMode, HeroId, MsaaSamplesMode, StageId } from '../types/game';
 import { buildChapterBackdrop, type ChapterBackdropHandle } from './chapterBackdrops';
 import { loadHeroModel, type HeroModelHandle } from './heroModels';
 import { loadBrackeysVfxTextures, loadStylizedSkybox } from './vfxTextures';
@@ -9,6 +9,8 @@ import {
   createSafePostPipeline,
   createSkyStudioEnvironment,
   getProceduralSurfaceMaps,
+  isSoftwareRenderer,
+  syncCutoutAlphaToCoverage,
   type SafePostPipeline,
 } from './visualPipeline';
 import { createSafeWebGLRenderer } from './webglFactory';
@@ -63,7 +65,8 @@ export class DualHeroMenuStage {
 
     const { renderer, tier } = createSafeWebGLRenderer(true);
     this.renderer = renderer;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    const softwareGpu = isSoftwareRenderer(this.renderer);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, softwareGpu ? 1.0 : 2.0));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -226,8 +229,9 @@ export class DualHeroMenuStage {
       this.scene.add(skySphere);
     });
 
-    // Safe Post-Processing Pipeline (ACES Filmic + Bloom + Vignette)
-    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.1);
+    // AAA Multi-Layer AA + Linear HDR Post-Processing Pipeline (MSAA 4x hw + AgX + SMAA HIGH)
+    this.post = createSafePostPipeline(this.renderer, this.scene, this.camera, tier, 1.1, true, 'smaa');
+    this.post.setSize(w, h);
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
@@ -253,6 +257,43 @@ export class DualHeroMenuStage {
 
   public setGamma(gamma: number): void {
     this.post.setGamma(gamma);
+  }
+
+  public setAntiAliasing(mode: AntiAliasingMode): void {
+    this.post.setAntiAliasing(mode);
+  }
+
+  public setMsaaSamples(samples: MsaaSamplesMode): void {
+    this.post.setMsaaSamples(samples);
+    const msaaActive = this.post.getMultisampling() > 0;
+    if (this.primaryRig) syncCutoutAlphaToCoverage(this.primaryRig.root, msaaActive);
+    if (this.secondaryRig) syncCutoutAlphaToCoverage(this.secondaryRig.root, msaaActive);
+  }
+
+  public getDebugInfo(): {
+    preset: ShowcaseCameraPreset;
+    pixelRatio: number;
+    usingComposer: boolean;
+    postEnabled: boolean;
+    antiAliasing: AntiAliasingMode;
+    requestedMsaaSamples: MsaaSamplesMode;
+    multisampling: number;
+    pipelineLabel: string;
+    primaryHero: HeroId | null;
+    secondaryHero: HeroId | null;
+  } {
+    return {
+      preset: this.cameraPreset,
+      pixelRatio: this.renderer.getPixelRatio(),
+      usingComposer: this.post.usingComposer,
+      postEnabled: this.post.isEnabled(),
+      antiAliasing: this.post.getAntiAliasing(),
+      requestedMsaaSamples: this.post.getRequestedMsaaSamples(),
+      multisampling: this.post.getMultisampling(),
+      pipelineLabel: this.post.getPipelineLabel(),
+      primaryHero: this.primaryRig?.heroId ?? null,
+      secondaryHero: this.secondaryRig?.heroId ?? null,
+    };
   }
 
   public setCameraPreset(preset: ShowcaseCameraPreset): void {
@@ -329,10 +370,11 @@ export class DualHeroMenuStage {
   public async setHeroes(primaryId: HeroId, secondaryId: HeroId | null): Promise<void> {
     const seq = ++this.loadSeq;
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const msaaActive = this.post.getMultisampling() > 0;
 
     const [pRig, sRig] = await Promise.all([
-      loadHeroModel(primaryId, maxAniso),
-      secondaryId ? loadHeroModel(secondaryId, maxAniso) : Promise.resolve(null),
+      loadHeroModel(primaryId, maxAniso, msaaActive),
+      secondaryId ? loadHeroModel(secondaryId, maxAniso, msaaActive) : Promise.resolve(null),
     ]);
 
     if (this.disposed || seq !== this.loadSeq) {

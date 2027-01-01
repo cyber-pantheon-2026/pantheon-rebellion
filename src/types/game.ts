@@ -42,12 +42,14 @@ export type GraphicsPresetId = 'lowest' | 'low' | 'medium' | 'high' | 'ultra' | 
 export type RenderResolutionScale = 0.6 | 0.8 | 1.0 | 1.25 | 1.5;
 export type ShadowQualityLevel = 'off' | 'low' | 'medium' | 'high';
 export type AntiAliasingMode = 'off' | 'fxaa' | 'smaa';
+export type MsaaSamplesMode = 0 | 2 | 4;
 export type EffectTierOffLowHigh = 'off' | 'low' | 'high';
 export type DetailTierLowMedHigh = 'low' | 'medium' | 'high';
 
 export interface GraphicsFineSettings {
   renderResolution: RenderResolutionScale;
   shadowQuality: ShadowQualityLevel;
+  msaaSamples: MsaaSamplesMode;
   antiAliasing: AntiAliasingMode;
   postProcessing: boolean;
   bloomQuality: EffectTierOffLowHigh;

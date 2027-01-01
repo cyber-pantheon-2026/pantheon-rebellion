@@ -49,6 +49,7 @@ declare global {
       getLoadedSfxCount: () => number;
       getBgmState: () => string;
       stage: () => StageEngineDebugApi | null;
+      showcase: () => ReturnType<DualHeroMenuStage['getDebugInfo']> | null;
     };
   }
 }
@@ -140,6 +141,8 @@ export const App: React.FC = () => {
     rebellionAudio.setVolumes(settings.bgmVolume * master, settings.sfxVolume * master);
     stageEngineRef.current?.applySettings(settings);
     showcaseStageRef.current?.setGamma(settings.gamma);
+    showcaseStageRef.current?.setMsaaSamples(settings.msaaSamples ?? 2);
+    showcaseStageRef.current?.setAntiAliasing(settings.antiAliasing ?? 'smaa');
   }, [settings]);
 
   useEffect(() => {
@@ -386,6 +389,8 @@ export const App: React.FC = () => {
     const stage = new DualHeroMenuStage(host, preset);
     showcaseStageRef.current = stage;
     stage.setGamma(storeRef.current.settings.gamma);
+    stage.setMsaaSamples(storeRef.current.settings.msaaSamples ?? 2);
+    stage.setAntiAliasing(storeRef.current.settings.antiAliasing ?? 'smaa');
 
     const slot = storeRef.current.slots[storeRef.current.activeSlot];
     if (mode === 'title') {
@@ -486,6 +491,7 @@ export const App: React.FC = () => {
       getLoadedSfxCount: () => rebellionAudio.getLoadedSfxCount(),
       getBgmState: () => rebellionAudio.getCurrentBgmState(),
       stage: () => stageEngineRef.current?.getDebugApi() ?? null,
+      showcase: () => showcaseStageRef.current?.getDebugInfo() ?? null,
     };
     return () => {
       delete window.__REBELLION_DEBUG__;
