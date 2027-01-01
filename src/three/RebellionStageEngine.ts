@@ -13,6 +13,12 @@ import {
   preloadAssetList,
 } from '../engine/assetCache';
 import { rebellionAudio } from '../systems/audioSynth';
+import {
+  CombatTimelineEngine,
+  HERO_COMBAT_TIMINGS,
+  type BufferedCombatInput,
+  type CombatTimelineSnapshot,
+} from '../systems/combatTimeline';
 import type {
   CombatHudSnapshot,
   DamagePopup,
@@ -244,7 +250,13 @@ export interface StageEngineDebugApi {
   rebakeReflectionProbe: () => void;
   fillUltimate: () => void;
   destroyZone2Generator: () => void;
-  getEnemyPositions: () => Array<{ name: string; x: number; z: number; distToFountain: number }>;
+  getEnemyPositions: () => Array<{ name: string; x: number; z: number; hp: number; maxHp: number; distToFountain: number }>;
+  getCombatTimelineState: () => CombatTimelineSnapshot & {
+    slashRibbonVisible: boolean;
+    boltsCount: number;
+    lightningsCount: number;
+  };
+  warpPlayerToMeleeRange: () => boolean;
   getTagSwapMetrics: () => {
     loadedHeroes: HeroId[];
     activeHero: HeroId;
@@ -436,6 +448,7 @@ export class RebellionStageEngine {
   private atkMoveLockTimer = 0;
   private atkAnimTimer = 0;
   private atkAnimDur = 0.28;
+  private readonly combatTimeline = new CombatTimelineEngine(0.48);
   private dashTimer = 0;
   private dashCd = 0;
   private dashDir = new THREE.Vector3(0, 0, -1);
@@ -2508,6 +2521,7 @@ export class RebellionStageEngine {
     this.playerVelY = 0;
     this.atkCd = 0;
     this.atkAnimTimer = 0;
+    this.combatTimeline.cancel('reset');
     this.dashTimer = 0;
     this.phase = 'playing';
 
@@ -2601,105 +2615,136 @@ export class RebellionStageEngine {
     else if (kind === 'tag') this.doTagSwap();
   }
 
-  // ==================== [L] CHARGE ULTIMATE SKILL ====================
+  private dispatchBufferedCombatInput(kind: BufferedCombatInput): void {
+    if (this.phase !== 'playing' || this.paused) return;
+    if (kind === 'light') this.doLightOrAirAttack(true);
+    else if (kind === 'heavy') this.doHeavyOrAirAttack(true);
+    else if (kind === 'ultimate') this.doUltimateSkill(true);
+  }
 
-  private doUltimateSkill(): void {
-    if (this.ultimateCharge < this.maxUltimateCharge || this.atkCd > 0.15) return;
-    this.ultimateCharge = 0;
-    this.atkCd = 0.62;
-    this.atkMoveLockTimer = 0.52;
-    this.atkAnimDur = 1.45;
-    this.atkAnimTimer = 1.45;
-    this.hitstopTimer = 0.085;
-    this.shakeTimer = 0.34;
-    rebellionAudio.play('ultimate');
+  // ==================== [L] CHARGE ULTIMATE SKILL (ANIMATION-DRIVEN!) ====================
 
-    const center = this.playerPos.clone();
-
-    if (this.activeHero === 'gemini') {
-      // Gemini Ultimate: 超新星雷暴審判 (Supernova Astral Tempest — Mixamo Area_Lightning + 5-pillar ring!)
-      this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
-      const targetPos = this.getLockedTargetPos() ?? this.findNearestActiveEnemy(24)?.pos ?? null;
-      const epicCenter = targetPos
-        ? targetPos.clone()
-        : center.clone().add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.2, 0, Math.cos(this.playerYaw) * 5.2));
-      epicCenter.y = 0;
-
-      for (let k = 0; k < 5; k++) {
-        const ang = (k / 5) * Math.PI * 2;
-        const p = new THREE.Vector3(
-          epicCenter.x + Math.cos(ang) * 2.8,
-          0,
-          epicCenter.z + Math.sin(ang) * 2.8,
-        );
-        const pillarGroup = new THREE.Group();
-        pillarGroup.position.copy(p);
-        const core = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.42, 0.65, 19, 14, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.96,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        core.position.y = 9.5;
-        const glow = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.15, 1.65, 19, 16, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: k % 2 === 0 ? 0xfbbf24 : 0xc084fc,
-            transparent: true,
-            opacity: 0.68,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        glow.position.y = 9.5;
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(1.6, 2.5, 24),
-          new THREE.MeshBasicMaterial({
-            color: 0xf472b6,
-            transparent: true,
-            opacity: 0.9,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.09;
-        pillarGroup.add(core, glow, ring);
-        this.worldGroup.add(pillarGroup);
-        this.skyLightnings.push({ group: pillarGroup, life: 0.85, maxLife: 0.85 });
-      }
-      this.spawnHitSparks(epicCenter, 0xfde047, 26);
-      this.sdfShockwaves.spawn(epicCenter, 0xc084fc, 7.6, 0.56);
-      this.triggerCombatLightFlash(epicCenter, 0xfde047, 5.2, 0.34);
-      this.applyAreaStrike(epicCenter, 9.2, HEROES.gemini.atk * 3.4, true, 'ultimate_supernova', 45);
-    } else {
-      // DeepSeek / Blade Ultimate: 星淵瞬獄多段斬 (Mixamo Ultimate spinning heavy slash + 5 razor-sharp SDF ribbons!)
-      this.heroRigs.get(this.activeHero)?.playAnim('Ultimate', false, 1.15);
-      this.triggerRibbonVfx(0xfbbf24, 1.55, 0.14, true);
-      this.sdfShockwaves.spawn(center, 0x38bdf8, 7.0, 0.52);
-      this.triggerCombatLightFlash(center, 0x38bdf8, 4.8, 0.32);
-
-      const burstGroup = new THREE.Group();
-      burstGroup.position.set(center.x, center.y + 1.15, center.z);
-      const colors = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0xc084fc, 0x7dd3fc];
-      for (let i = 0; i < 5; i++) {
-        const rib = createEnergyRibbonMesh(2.05, 2.75, Math.PI * 1.35, colors[i], 0.62);
-        rib.rotation.set((i - 2) * 0.42, i * 1.25, (i % 2 === 0 ? 1 : -1) * 0.55);
-        burstGroup.add(rib);
-      }
-      this.worldGroup.add(burstGroup);
-      this.skyLightnings.push({ group: burstGroup, life: 0.45, maxLife: 0.45 });
-      this.spawnHitSparks(center, 0x38bdf8, 28);
-      this.applyAreaStrike(center, 8.6, HEROES[this.activeHero].atk * 3.5, true, 'ultimate_judgment', 45);
+  private doUltimateSkill(fromBuffer = false): void {
+    if (this.ultimateCharge < this.maxUltimateCharge) return;
+    if (!fromBuffer && this.combatTimeline.isActive() && !this.combatTimeline.isInCancelWindow()) {
+      this.combatTimeline.bufferInput('ultimate');
+      return;
     }
+    this.ultimateCharge = 0;
+    this.atkCd = 0;
+    const isGemini = this.activeHero === 'gemini';
+    const timing = isGemini
+      ? HERO_COMBAT_TIMINGS.gemini.ultimate
+      : HERO_COMBAT_TIMINGS.blade.ultimate;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
+    const lockedPos = this.getLockedTargetPos();
+    if (lockedPos) {
+      this.playerYaw = Math.atan2(lockedPos.x - this.playerPos.x, lockedPos.z - this.playerPos.z);
+    }
+
+    // Wind-up phase (t = 0): play animation + subtle anticipation charge ONLY (zero VFX/damage yet!)
+    this.heroRigs.get(this.activeHero)?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
+    this.spawnHitSparks(this.playerPos, isGemini ? 0xc084fc : 0xfbbf24, 6);
     this.pushHud();
+
+    const casterHero = this.activeHero;
+    this.combatTimeline.start({
+      id: isGemini ? 'gemini_ultimate' : 'blade_ultimate',
+      timing,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        const center = this.playerPos.clone();
+        this.shakeTimer = 0.34;
+        rebellionAudio.play('ultimate');
+
+        if (casterHero === 'gemini') {
+          const targetPos = this.getLockedTargetPos() ?? this.findNearestActiveEnemy(24)?.pos ?? null;
+          const epicCenter = targetPos
+            ? targetPos.clone()
+            : center
+                .clone()
+                .add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.2, 0, Math.cos(this.playerYaw) * 5.2));
+          epicCenter.y = 0;
+
+          for (let k = 0; k < 5; k++) {
+            const ang = (k / 5) * Math.PI * 2;
+            const p = new THREE.Vector3(
+              epicCenter.x + Math.cos(ang) * 2.8,
+              0,
+              epicCenter.z + Math.sin(ang) * 2.8,
+            );
+            const pillarGroup = new THREE.Group();
+            pillarGroup.position.copy(p);
+            const core = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.42, 0.65, 19, 14, 1, true),
+              new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.96,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              }),
+            );
+            core.position.y = 9.5;
+            const glow = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.15, 1.65, 19, 16, 1, true),
+              new THREE.MeshBasicMaterial({
+                color: k % 2 === 0 ? 0xfbbf24 : 0xc084fc,
+                transparent: true,
+                opacity: 0.68,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              }),
+            );
+            glow.position.y = 9.5;
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(1.6, 2.5, 24),
+              new THREE.MeshBasicMaterial({
+                color: 0xf472b6,
+                transparent: true,
+                opacity: 0.9,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              }),
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.09;
+            pillarGroup.add(core, glow, ring);
+            this.worldGroup.add(pillarGroup);
+            this.skyLightnings.push({ group: pillarGroup, life: 0.85, maxLife: 0.85 });
+          }
+          this.spawnHitSparks(epicCenter, 0xfde047, 26);
+          this.sdfShockwaves.spawn(epicCenter, 0xc084fc, 7.6, 0.56);
+          this.triggerCombatLightFlash(epicCenter, 0xfde047, 5.2, 0.34);
+          this.applyAreaStrike(epicCenter, 9.2, HEROES.gemini.atk * 3.4, true, 'ultimate_supernova', 45);
+        } else {
+          this.triggerRibbonVfx(0xfbbf24, 1.55, 0.14, true);
+          this.sdfShockwaves.spawn(center, 0x38bdf8, 7.0, 0.52);
+          this.triggerCombatLightFlash(center, 0x38bdf8, 4.8, 0.32);
+
+          const burstGroup = new THREE.Group();
+          burstGroup.position.set(center.x, center.y + 1.15, center.z);
+          const colors = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0xc084fc, 0x7dd3fc];
+          for (let i = 0; i < 5; i++) {
+            const rib = createEnergyRibbonMesh(2.05, 2.75, Math.PI * 1.35, colors[i], 0.62);
+            rib.rotation.set((i - 2) * 0.42, i * 1.25, (i % 2 === 0 ? 1 : -1) * 0.55);
+            burstGroup.add(rib);
+          }
+          this.worldGroup.add(burstGroup);
+          this.skyLightnings.push({ group: burstGroup, life: 0.45, maxLife: 0.45 });
+          this.spawnHitSparks(center, 0x38bdf8, 28);
+          this.applyAreaStrike(center, 8.6, HEROES[casterHero].atk * 3.5, true, 'ultimate_judgment', 45);
+        }
+        this.pushHud();
+      },
+    });
   }
 
   private doJumpOnly(): void {
@@ -2748,9 +2793,15 @@ export class RebellionStageEngine {
   }
 
   private fireGeminiStarlightBolt(comboStep: 1 | 2): void {
+    const timing = comboStep === 2 ? HERO_COMBAT_TIMINGS.gemini.cast2 : HERO_COMBAT_TIMINGS.gemini.cast1;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
     this.heroRigs
       .get(this.activeHero)
-      ?.playAnim(comboStep === 2 ? 'Cast_2' : 'Cast_1', false, 1.25);
+      ?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
     const targetPos =
       this.getLockedTargetPos() ??
       this.findNearestActiveEnemy(24)?.pos ??
@@ -2761,170 +2812,217 @@ export class RebellionStageEngine {
       this.playerYaw = Math.atan2(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z);
     }
 
-    const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-    const right = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
-    // Spawn straight from Gemini's Starlight Wand tip!
-    const spawnPos = this.playerPos
-      .clone()
-      .addScaledVector(right, 0.34)
-      .addScaledVector(fwd, 0.55);
-    spawnPos.y = this.playerPos.y + 1.25;
+    // Wind-up phase (t = 0): wand-raise animation ONLY -> bolts spawn strictly at impactTime!
+    this.combatTimeline.start({
+      id: comboStep === 2 ? 'gemini_cast_2' : 'gemini_cast_1',
+      timing,
+      comboStep,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        const aimPos =
+          this.getLockedTargetPos() ??
+          this.findNearestActiveEnemy(24)?.pos ??
+          (this.isGateGeneratorTargetable() && this.gateGenerator && this.gateGenerator.pos.distanceTo(this.playerPos) <= 24
+            ? this.gateGenerator.pos
+            : null);
+        if (aimPos) {
+          this.playerYaw = Math.atan2(aimPos.x - this.playerPos.x, aimPos.z - this.playerPos.z);
+        }
 
-    const count = comboStep === 2 ? 2 : 1;
-    for (let k = 0; k < count; k++) {
-      const boltGroup = new THREE.Group();
-      const core = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.18, 0),
-        new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      );
-      const aura = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 12, 10),
-        new THREE.MeshBasicMaterial({
-          color: k === 0 ? 0xc084fc : 0xf472b6,
-          transparent: true,
-          opacity: 0.65,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      );
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.32, 0.03, 6, 18),
-        new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      );
-      boltGroup.add(core, aura, ring);
-      boltGroup.position.copy(spawnPos);
-      this.worldGroup.add(boltGroup);
+        const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+        const right = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
+        const spawnPos = this.playerPos
+          .clone()
+          .addScaledVector(right, 0.34)
+          .addScaledVector(fwd, 0.55);
+        spawnPos.y = this.playerPos.y + 1.25;
 
-      const spread = count === 2 ? (k === 0 ? -0.22 : 0.22) : 0;
-      const dir = fwd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread).normalize();
-      this.starlightBolts.push({
-        mesh: boltGroup,
-        pos: spawnPos.clone(),
-        vel: dir.multiplyScalar(18.5),
-        dmg: HEROES.gemini.atk + (comboStep === 2 ? 8 : 2),
-        life: 1.8,
-        trailAccum: 0,
-      });
-    }
+        const count = comboStep === 2 ? 2 : 1;
+        for (let k = 0; k < count; k++) {
+          const boltGroup = new THREE.Group();
+          const core = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.18, 0),
+            new THREE.MeshBasicMaterial({ color: 0xffffff }),
+          );
+          const aura = new THREE.Mesh(
+            new THREE.SphereGeometry(0.28, 12, 10),
+            new THREE.MeshBasicMaterial({
+              color: k === 0 ? 0xc084fc : 0xf472b6,
+              transparent: true,
+              opacity: 0.65,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.32, 0.03, 6, 18),
+            new THREE.MeshBasicMaterial({
+              color: 0x38bdf8,
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          boltGroup.add(core, aura, ring);
+          boltGroup.position.copy(spawnPos);
+          this.worldGroup.add(boltGroup);
 
-    rebellionAudio.play('magic_cast');
-    this.spawnHitSparks(spawnPos, 0xc084fc, 5);
+          const spread = count === 2 ? (k === 0 ? -0.22 : 0.22) : 0;
+          const dir = fwd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread).normalize();
+          this.starlightBolts.push({
+            mesh: boltGroup,
+            pos: spawnPos.clone(),
+            vel: dir.multiplyScalar(18.5),
+            dmg: HEROES.gemini.atk + (comboStep === 2 ? 8 : 2),
+            life: 1.8,
+            trailAccum: 0,
+          });
+        }
+
+        rebellionAudio.play('magic_cast');
+        this.spawnHitSparks(spawnPos, 0xc084fc, 5);
+      },
+    });
   }
 
   private castGeminiAstralLightning(isHeavy: boolean): void {
-    this.heroRigs.get(this.activeHero)?.playAnim('Area_Lightning', false, 1.15);
+    const timing = isHeavy
+      ? HERO_COMBAT_TIMINGS.gemini.heavyLightning
+      : HERO_COMBAT_TIMINGS.gemini.combo3Lightning;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
+    this.heroRigs
+      .get(this.activeHero)
+      ?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
     const targetPos =
       this.getLockedTargetPos() ??
       this.findNearestActiveEnemy(22)?.pos ??
       (this.isGateGeneratorTargetable() && this.gateGenerator && this.gateGenerator.pos.distanceTo(this.playerPos) <= 22
         ? this.gateGenerator.pos
         : null);
-    const strikePos = targetPos
-      ? targetPos.clone()
-      : this.playerPos
-          .clone()
-          .add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.8, 0, Math.cos(this.playerYaw) * 5.8));
-    strikePos.y = 0;
-
     if (targetPos) {
       this.playerYaw = Math.atan2(targetPos.x - this.playerPos.x, targetPos.z - this.playerPos.z);
     }
 
-    // Build Dramatic Sky-to-Earth Starlight Thunder Pillar + Rotating Ground Starburst Magic Circle!
-    const group = new THREE.Group();
-    group.position.copy(strikePos);
+    // Wind-up phase (t = 0): staff-summon animation ONLY -> lightning pillar & damage fire strictly at impactTime!
+    this.combatTimeline.start({
+      id: isHeavy ? 'gemini_heavy_lightning' : 'gemini_combo3_lightning',
+      timing,
+      comboStep: isHeavy ? undefined : 3,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        const aimPos =
+          this.getLockedTargetPos() ??
+          this.findNearestActiveEnemy(22)?.pos ??
+          (this.isGateGeneratorTargetable() && this.gateGenerator && this.gateGenerator.pos.distanceTo(this.playerPos) <= 22
+            ? this.gateGenerator.pos
+            : null);
+        const strikePos = aimPos
+          ? aimPos.clone()
+          : this.playerPos
+              .clone()
+              .add(new THREE.Vector3(Math.sin(this.playerYaw) * 5.8, 0, Math.cos(this.playerYaw) * 5.8));
+        strikePos.y = 0;
 
-    const outerCircle = new THREE.Mesh(
-      this.sharedLightningOuterGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xa855f7,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
-    outerCircle.rotation.x = -Math.PI / 2;
-    outerCircle.position.y = 0.11;
+        if (aimPos) {
+          this.playerYaw = Math.atan2(aimPos.x - this.playerPos.x, aimPos.z - this.playerPos.z);
+        }
 
-    const innerStar = new THREE.Mesh(
-      this.sharedLightningStarGeo,
-      new THREE.MeshBasicMaterial({
-        map: this.vfxTextures?.magicCircle ?? null,
-        color: 0xfde047,
-        transparent: true,
-        opacity: 0.94,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
-    innerStar.rotation.x = -Math.PI / 2;
-    innerStar.position.y = 0.14;
+        const group = new THREE.Group();
+        group.position.copy(strikePos);
 
-    const pillarCore = new THREE.Mesh(
-      this.sharedLightningCoreGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.95,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    pillarCore.position.y = 8;
+        const outerCircle = new THREE.Mesh(
+          this.sharedLightningOuterGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xa855f7,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        outerCircle.rotation.x = -Math.PI / 2;
+        outerCircle.position.y = 0.11;
 
-    const pillarGlow = new THREE.Mesh(
-      this.sharedLightningGlowGeo,
-      new THREE.MeshBasicMaterial({
-        color: isHeavy ? 0xf472b6 : 0x38bdf8,
-        transparent: true,
-        opacity: 0.58,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    pillarGlow.position.y = 8;
+        const innerStar = new THREE.Mesh(
+          this.sharedLightningStarGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.vfxTextures?.magicCircle ?? null,
+            color: 0xfde047,
+            transparent: true,
+            opacity: 0.94,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        innerStar.rotation.x = -Math.PI / 2;
+        innerStar.position.y = 0.14;
 
-    group.add(outerCircle, innerStar, pillarCore, pillarGlow);
-    this.worldGroup.add(group);
-    this.skyLightnings.push({ group, life: 0.55, maxLife: 0.55 });
+        const pillarCore = new THREE.Mesh(
+          this.sharedLightningCoreGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.95,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        pillarCore.position.y = 8;
 
-    rebellionAudio.play('thunder');
-    this.shakeTimer = 0.18;
-    this.spawnHitSparks(strikePos, 0xfde047, 14);
-    this.applyAreaStrike(
-      strikePos,
-      isHeavy ? 3.8 : 3.2,
-      HEROES.gemini.atk + (isHeavy ? 28 : 22),
-      true,
-      isHeavy ? 'gemini_sky_thunder' : 'gemini_combo3_lightning',
-      26,
-    );
+        const pillarGlow = new THREE.Mesh(
+          this.sharedLightningGlowGeo,
+          new THREE.MeshBasicMaterial({
+            color: isHeavy ? 0xf472b6 : 0x38bdf8,
+            transparent: true,
+            opacity: 0.58,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        pillarGlow.position.y = 8;
+
+        group.add(outerCircle, innerStar, pillarCore, pillarGlow);
+        this.worldGroup.add(group);
+        this.skyLightnings.push({ group, life: 0.55, maxLife: 0.55 });
+
+        rebellionAudio.play('thunder');
+        this.shakeTimer = 0.18;
+        this.spawnHitSparks(strikePos, 0xfde047, 14);
+        this.sdfShockwaves.spawn(strikePos, isHeavy ? 0xf472b6 : 0x38bdf8, isHeavy ? 4.2 : 3.4, 0.38);
+        this.applyAreaStrike(
+          strikePos,
+          isHeavy ? 3.8 : 3.2,
+          HEROES.gemini.atk + (isHeavy ? 28 : 22),
+          true,
+          isHeavy ? 'gemini_sky_thunder' : 'gemini_combo3_lightning',
+          26,
+        );
+      },
+    });
   }
 
-  // ==================== MELEE 3-HIT COMBO + RIBBON VFX ====================
+  // ==================== MELEE 3-HIT COMBO + RIBBON VFX (ANIMATION-DRIVEN!) ====================
 
-  private doAirSlash(heavy = false): void {
-    if (this.atkCd > 0) return;
-    this.atkCd = heavy ? 0.3 : 0.22;
-    this.atkAnimDur = 0.28;
-    this.atkAnimTimer = 0.28;
+  private doAirSlash(heavy = false, fromBuffer = false): void {
+    if (!fromBuffer && this.combatTimeline.isActive() && !this.combatTimeline.isInCancelWindow()) {
+      this.combatTimeline.bufferInput(heavy ? 'heavy' : 'light');
+      return;
+    }
     this.playerVelY = Math.max(this.playerVelY, heavy ? 2.8 : 2.2);
 
     if (this.activeHero === 'gemini') {
@@ -2933,28 +3031,46 @@ export class RebellionStageEngine {
       return;
     }
 
+    const timing = heavy ? HERO_COMBAT_TIMINGS.blade.airHeavy : HERO_COMBAT_TIMINGS.blade.airLight;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
     this.heroRigs
       .get(this.activeHero)
-      ?.playAnim(heavy ? 'Attack_Combo_2' : 'Attack_Combo_1', false, 1.35);
-    rebellionAudio.play(heavy ? 'heavy' : 'slash2');
-    this.triggerRibbonVfx(heavy ? 0xf43f5e : 0x38bdf8, heavy ? 1.35 : 1.15, heavy ? 0.45 : -0.35, heavy);
-    this.applyStrike(
-      heavy ? 3.9 : 3.6,
-      HEROES[this.activeHero].atk + (heavy ? 22 : 14),
-      true,
-      heavy ? 'air_heavy' : 'air_slash',
-      heavy ? 22 : 18,
-    );
+      ?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
+
+    const attacker = this.activeHero;
+    this.combatTimeline.start({
+      id: heavy ? 'blade_air_heavy' : 'blade_air_light',
+      timing,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        rebellionAudio.play(heavy ? 'heavy' : 'slash2');
+        this.triggerRibbonVfx(heavy ? 0xf43f5e : 0x38bdf8, heavy ? 1.35 : 1.15, heavy ? 0.45 : -0.35, heavy);
+        this.applyStrike(
+          heavy ? 3.9 : 3.6,
+          HEROES[attacker].atk + (heavy ? 22 : 14),
+          true,
+          heavy ? 'air_heavy' : 'air_slash',
+          heavy ? 22 : 18,
+        );
+      },
+    });
   }
 
-  private doLightOrAirAttack(): void {
+  private doLightOrAirAttack(fromBuffer = false): void {
     const supportY = this.getGroundSupportY(this.playerPos.x, this.playerPos.z, this.playerPos.y, 0.55);
     if (this.playerPos.y > supportY + 0.22) {
-      this.doAirSlash(false);
+      this.doAirSlash(false, fromBuffer);
       return;
     }
-    if (this.atkCd > 0) return;
-    // Auto-face locked target (enemy OR Laser Gate Generator!) when attacking!
+    if (!fromBuffer && this.combatTimeline.isActive() && !this.combatTimeline.isInCancelWindow()) {
+      this.combatTimeline.bufferInput('light');
+      return;
+    }
+    // Auto-face locked target (enemy OR Laser Gate Generator!) when initiating swing!
     const lockedLightPos = this.getLockedTargetPos();
     if (lockedLightPos) {
       this.playerYaw = Math.atan2(
@@ -2963,18 +3079,11 @@ export class RebellionStageEngine {
       );
     }
     this.comboStep = this.comboWindow > 0 ? (this.comboStep % 3) + 1 : 1;
-    this.comboWindow = 1.18;
-    this.atkCd = this.comboStep === 3 ? 0.5 : 0.3;
-    this.atkMoveLockTimer = this.comboStep === 3 ? 0.42 : 0.24;
-    // Match Mixamo clip swing + follow-through durations (1.50s / 1.56s / 2.30s at ~1.55x speed)
-    // so Attack_Combo_1 / 2 / 3 NEVER get cut off mid-swing!
-    this.atkAnimDur = this.comboStep === 3 ? 1.24 : this.comboStep === 2 ? 0.92 : 0.88;
-    this.atkAnimTimer = this.atkAnimDur;
+    this.comboWindow = 1.35;
+    this.atkCd = 0;
 
     // Gemini Astral Mage Path: NEVER swings a sword!
     if (this.activeHero === 'gemini') {
-      this.atkAnimDur = this.comboStep === 3 ? 1.18 : 0.92;
-      this.atkAnimTimer = this.atkAnimDur;
       if (this.comboStep === 3) {
         this.castGeminiAstralLightning(false);
       } else {
@@ -2983,57 +3092,77 @@ export class RebellionStageEngine {
       return;
     }
 
-    // DeepSeek / Blade Heroes: 3 Distinct Differentiated Combo Strikes + Glowing Ribbon VFX!
-    const anim: HeroAnimName =
-      this.comboStep === 1
-        ? 'Attack_Combo_1'
-        : this.comboStep === 2
-          ? 'Attack_Combo_2'
-          : 'Attack_Combo_3';
+    // DeepSeek / Blade Heroes: Animation-First 3-Hit Combo (Wind-up -> Impact Apex -> Cancel Window!)
+    const step = this.comboStep as 1 | 2 | 3;
+    const timing =
+      step === 1
+        ? HERO_COMBAT_TIMINGS.blade.combo1
+        : step === 2
+          ? HERO_COMBAT_TIMINGS.blade.combo2
+          : HERO_COMBAT_TIMINGS.blade.combo3;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
     this.heroRigs
       .get(this.activeHero)
-      ?.playAnim(anim, false, this.comboStep === 3 ? 1.48 : 1.58);
-    rebellionAudio.play(
-      this.comboStep === 3 ? 'slash3' : this.comboStep === 2 ? 'slash2' : 'slash1',
-    );
+      ?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
 
-    const stepDist = this.comboStep === 3 ? 0.78 : this.comboStep === 2 ? 0.56 : 0.46;
-    const fwd = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
-    this.movePlayerWithCollision(fwd.multiplyScalar(stepDist));
+    // Subtle anticipation footwork during wind-up (NO slash VFX / NO hit SFX / NO damage yet!)
+    const stepDist = step === 3 ? 0.78 : step === 2 ? 0.56 : 0.46;
+    const fwdWindup = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    this.movePlayerWithCollision(fwdWindup.multiplyScalar(stepDist * 0.4));
 
-    const ribbonColor =
-      this.comboStep === 3
-        ? 0xfbbf24
-        : this.comboStep === 2
-          ? 0x60a5fa
-          : HEROES[this.activeHero].accentNum;
-    // Differentiated front-facing combo angles:
-    // Combo 1: Horizontal right->left | Combo 2: 42° diagonal upward slash | Combo 3: Heavy downward cleave + cross
-    const tilt = this.comboStep === 1 ? -0.06 : this.comboStep === 2 ? 0.74 : -0.68;
-    const scale = this.comboStep === 3 ? 1.18 : this.comboStep === 2 ? 1.06 : 1.0;
-    this.triggerRibbonVfx(ribbonColor, scale, tilt, this.comboStep === 3);
-    if (this.comboStep === 3) {
-      this.sdfShockwaves.spawn(this.playerPos, ribbonColor, 3.2, 0.36);
-      this.triggerCombatLightFlash(this.playerPos, ribbonColor, 3.2, 0.2);
-    }
+    const attacker = this.activeHero;
+    this.combatTimeline.start({
+      id: `blade_combo_${step}`,
+      timing,
+      comboStep: step,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        // Re-align subtly toward locked target right at swing apex
+        const aimPos = this.getLockedTargetPos();
+        if (aimPos) {
+          this.playerYaw = Math.atan2(aimPos.x - this.playerPos.x, aimPos.z - this.playerPos.z);
+        }
+        const fwdImpact = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+        this.movePlayerWithCollision(fwdImpact.multiplyScalar(stepDist * 0.6));
 
-    const baseDmg = HEROES[this.activeHero].atk + (this.comboStep === 3 ? 22 : this.comboStep * 6);
-    this.applyStrike(
-      this.comboStep === 3 ? 4.0 : 3.3,
-      baseDmg,
-      this.comboStep === 3,
-      `light_${this.comboStep}`,
-      this.comboStep === 3 ? 22 : 12,
-    );
+        rebellionAudio.play(step === 3 ? 'slash3' : step === 2 ? 'slash2' : 'slash1');
+
+        const ribbonColor =
+          step === 3 ? 0xfbbf24 : step === 2 ? 0x60a5fa : HEROES[attacker].accentNum;
+        const tilt = step === 1 ? -0.06 : step === 2 ? 0.74 : -0.68;
+        const scale = step === 3 ? 1.18 : step === 2 ? 1.06 : 1.0;
+        this.triggerRibbonVfx(ribbonColor, scale, tilt, step === 3);
+        if (step === 3) {
+          this.sdfShockwaves.spawn(this.playerPos, ribbonColor, 3.2, 0.36);
+          this.triggerCombatLightFlash(this.playerPos, ribbonColor, 3.2, 0.2);
+        }
+
+        const baseDmg = HEROES[attacker].atk + (step === 3 ? 22 : step * 6);
+        this.applyStrike(
+          step === 3 ? 4.0 : 3.3,
+          baseDmg,
+          step === 3,
+          `light_${step}`,
+          step === 3 ? 22 : 12,
+        );
+      },
+    });
   }
 
-  private doHeavyOrAirAttack(): void {
+  private doHeavyOrAirAttack(fromBuffer = false): void {
     const supportY = this.getGroundSupportY(this.playerPos.x, this.playerPos.z, this.playerPos.y, 0.55);
     if (this.playerPos.y > supportY + 0.22) {
-      this.doAirSlash(true);
+      this.doAirSlash(true, fromBuffer);
       return;
     }
-    if (this.atkCd > 0) return;
+    if (!fromBuffer && this.combatTimeline.isActive() && !this.combatTimeline.isInCancelWindow()) {
+      this.combatTimeline.bufferInput('heavy');
+      return;
+    }
     const lockedHeavyPos = this.getLockedTargetPos();
     if (lockedHeavyPos) {
       this.playerYaw = Math.atan2(
@@ -3041,29 +3170,50 @@ export class RebellionStageEngine {
         lockedHeavyPos.z - this.playerPos.z,
       );
     }
-    this.atkCd = 0.52;
-    this.atkMoveLockTimer = 0.42;
-    this.atkAnimDur = 1.24;
-    this.atkAnimTimer = this.atkAnimDur;
     this.comboStep = 0;
+    this.atkCd = 0;
 
     if (this.activeHero === 'gemini') {
       this.castGeminiAstralLightning(true);
       return;
     }
 
-    this.heroRigs.get(this.activeHero)?.playAnim('Attack_Combo_3', false, 1.45);
-    rebellionAudio.play('heavy');
-    this.triggerRibbonVfx(0xf43f5e, 1.45, 0.32, true);
-    this.sdfShockwaves.spawn(this.playerPos, 0xf43f5e, 3.6, 0.4);
-    this.triggerCombatLightFlash(this.playerPos, 0xf43f5e, 3.5, 0.24);
-    this.applyStrike(4.0, HEROES[this.activeHero].atk + 26, true, 'heavy', 24);
+    const timing = HERO_COMBAT_TIMINGS.blade.heavy;
+    const wallDur = timing.endTime / timing.timeScale;
+    this.atkAnimDur = wallDur;
+    this.atkAnimTimer = wallDur;
+    this.atkMoveLockTimer = timing.moveLockUntilTime / timing.timeScale;
+
+    this.heroRigs
+      .get(this.activeHero)
+      ?.playAnim(timing.animName as HeroAnimName, false, timing.timeScale);
+
+    const attacker = this.activeHero;
+    this.combatTimeline.start({
+      id: 'blade_heavy',
+      timing,
+      onImpact: () => {
+        if (this.phase !== 'playing') return;
+        const aimPos = this.getLockedTargetPos();
+        if (aimPos) {
+          this.playerYaw = Math.atan2(aimPos.x - this.playerPos.x, aimPos.z - this.playerPos.z);
+        }
+        rebellionAudio.play('heavy');
+        this.triggerRibbonVfx(0xf43f5e, 1.45, 0.32, true);
+        this.sdfShockwaves.spawn(this.playerPos, 0xf43f5e, 3.6, 0.4);
+        this.triggerCombatLightFlash(this.playerPos, 0xf43f5e, 3.5, 0.24);
+        this.applyStrike(4.0, HEROES[attacker].atk + 26, true, 'heavy', 24);
+      },
+    });
   }
 
   private doDashCancel(): void {
     if (this.dashCd > 0 || this.energy < 20) return;
+    // Animation-First Authority: Dodge-cancel cleanly aborts any unfired wind-up impact (ZERO ghost hits!)
+    this.combatTimeline.cancel('dodge');
     this.atkCd = 0;
     this.atkAnimTimer = 0;
+    this.atkMoveLockTimer = 0;
     this.energy = Math.max(0, this.energy - 20);
     this.dashCd = 0.42;
     this.dashTimer = 0.22;
@@ -3081,6 +3231,11 @@ export class RebellionStageEngine {
 
   private doTagSwap(): void {
     if (!this.partnerHero) return;
+    // Animation-First Authority: Swapping heroes aborts any unfired wind-up impact cleanly!
+    this.combatTimeline.cancel('tag_swap');
+    this.atkCd = 0;
+    this.atkAnimTimer = 0;
+    this.atkMoveLockTimer = 0;
     const t0 = performance.now();
     const prev = this.activeHero;
     this.activeHero = this.partnerHero;
@@ -3465,7 +3620,8 @@ export class RebellionStageEngine {
 
     if (hitAny) {
       rebellionAudio.play('hit');
-      this.hitstopTimer = launch ? 0.055 : 0.025;
+      // Crisp ~45ms Hit-Stop on confirmed impact (55ms on heavy/launch) for tactile DMC5/Genshin feel!
+      this.hitstopTimer = launch ? 0.055 : 0.045;
       this.shakeTimer = crit || launch ? 0.14 : 0.08;
       this.energy = Math.min(this.maxEnergy, this.energy + 9);
       if (!moveKind.startsWith('ultimate_')) {
@@ -4344,8 +4500,11 @@ export class RebellionStageEngine {
 
     if (this.dashTimer > 0) {
       this.movePlayerWithCollision(this.dashDir.clone().multiplyScalar(17.5 * dt));
-    } else if (hasMoveInput && this.atkMoveLockTimer <= 0) {
-      // Allow crisp movement-cancel out of late recovery frames while letting standing attacks play full swing!
+    } else if (hasMoveInput && !this.combatTimeline.isMovementLocked() && this.atkMoveLockTimer <= 0) {
+      // Movement-cancel cleanly out of late follow-through frames once impact + move-lock have passed!
+      if (this.combatTimeline.isActive()) {
+        this.combatTimeline.cancel('override');
+      }
       if (this.atkAnimTimer > 0) this.atkAnimTimer = 0;
       const spd = HEROES[this.activeHero].speed;
       this.movePlayerWithCollision(moveInput.clone().multiplyScalar(spd * dt));
@@ -4406,11 +4565,12 @@ export class RebellionStageEngine {
     }
 
     const rig = this.heroRigs.get(this.activeHero);
+    const inCombatAction = this.combatTimeline.isActive() || this.atkAnimTimer > 0;
     if (rig) {
       if (this.dashTimer > 0) {
         if (rig.currentAnim !== 'Dash') rig.playAnim('Dash', false, 1.25);
-      } else if (this.atkAnimTimer > 0) {
-        // Attack / Cast / Ultimate animation playing cleanly
+      } else if (inCombatAction) {
+        // Attack / Cast / Ultimate animation has top priority!
       } else if (this.playerPos.y > supportY + 0.22) {
         if (rig.currentAnim !== 'Jump') rig.playAnim('Jump', false, 1.05);
       } else if (isMoving) {
@@ -4421,6 +4581,20 @@ export class RebellionStageEngine {
       const atkProg =
         this.atkAnimTimer > 0 ? 1 - this.atkAnimTimer / Math.max(0.05, this.atkAnimDur) : 0;
       rig.update(dt, this.elapsed, isMoving, atkProg);
+    }
+
+    // Drive Animation-First Combat Timeline directly from live THREE.AnimationAction.time!
+    if (this.combatTimeline.isActive()) {
+      const animKey = this.combatTimeline.getActiveAnimName() as HeroAnimName | null;
+      const liveAction = animKey ? rig?.actions[animKey] : undefined;
+      const liveClipTime = liveAction && liveAction.isRunning() ? liveAction.time : null;
+      const tlTick = this.combatTimeline.tick(liveClipTime, dt);
+      if (tlTick.finishedThisTick) {
+        this.atkAnimTimer = 0;
+      }
+      if (tlTick.readyBufferedInput) {
+        this.dispatchBufferedCombatInput(tlTick.readyBufferedInput);
+      }
     }
 
     this.updateEnemies(dt);
@@ -4702,6 +4876,10 @@ export class RebellionStageEngine {
         if (e.windupTimer <= 0) {
           e.telegraphRing.visible = false;
           if (dist <= minSep + 1.25 && this.dashTimer <= 0) {
+            // Animation-First Authority: Player stagger aborts any unfired wind-up swing cleanly!
+            this.combatTimeline.cancel('stagger');
+            this.atkAnimTimer = 0;
+            this.atkMoveLockTimer = 0;
             this.hp = Math.max(0, this.hp - e.atk);
             this.heroRigs.get(this.activeHero)?.playAnim('Hit', false, 1.15);
             this.stylePoints = Math.max(0, this.stylePoints - 24);
@@ -5026,8 +5204,26 @@ export class RebellionStageEngine {
             name: e.name,
             x: +e.pos.x.toFixed(2),
             z: +e.pos.z.toFixed(2),
+            hp: Math.ceil(e.hp),
+            maxHp: Math.ceil(e.maxHp),
             distToFountain: +Math.hypot(e.pos.x, e.pos.z).toFixed(2),
           })),
+      getCombatTimelineState: () => ({
+        ...this.combatTimeline.getSnapshot(),
+        slashRibbonVisible: this.slashRibbonGroup.visible,
+        boltsCount: this.starlightBolts.length,
+        lightningsCount: this.skyLightnings.length,
+      }),
+      warpPlayerToMeleeRange: () => {
+        const target = this.enemies.find((e) => e.zone === this.zone && e.hp > 0);
+        if (!target) return false;
+        this.playerPos.set(target.pos.x, 0, target.pos.z + 1.85);
+        this.playerYaw = Math.atan2(target.pos.x - this.playerPos.x, target.pos.z - this.playerPos.z);
+        this.playerGroup.position.copy(this.playerPos);
+        this.playerGroup.rotation.y = this.playerYaw;
+        this.snapCameraBehindPlayer();
+        return true;
+      },
       getTagSwapMetrics: () => ({
         loadedHeroes: Array.from(this.heroRigs.keys()),
         activeHero: this.activeHero,
